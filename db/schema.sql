@@ -1,16 +1,34 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+CREATE TABLE IF NOT EXISTS teacher_accounts (
+  id BIGSERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS teacher_sessions (
+  token TEXT PRIMARY KEY,
+  teacher_id BIGINT REFERENCES teacher_accounts(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ DEFAULT (now() + interval '30 days')
+);
 CREATE TABLE IF NOT EXISTS games (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   room_code TEXT UNIQUE NOT NULL,
   teacher_token TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','paused','finished')),
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','paused','finished','cancelled')),
   total_rounds INTEGER NOT NULL CHECK (total_rounds IN (15,24)),
   round_minutes INTEGER NOT NULL CHECK (round_minutes BETWEEN 1 AND 5),
   current_round INTEGER NOT NULL DEFAULT 0,
   round_started_at TIMESTAMPTZ,
   remaining_seconds INTEGER,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  teacher_session_id TEXT REFERENCES teacher_sessions(token),
+  teacher_id BIGINT REFERENCES teacher_accounts(id),
+  school_name TEXT,
+  grade TEXT,
+  class_name TEXT
 );
 CREATE TABLE IF NOT EXISTS players (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -95,3 +113,11 @@ CREATE TABLE IF NOT EXISTS asset_history (
 INSERT INTO stocks(name) VALUES
  ('맛소금융'),('무조건설'),('방어제철'),('알트엔터'),('열림보안'),('코요테크'),('후자전자')
 ON CONFLICT(name) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_games_teacher_session_created ON games(teacher_session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_games_teacher_owner_created ON games(teacher_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_teacher_sessions_teacher_id ON teacher_sessions(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_players_game_id ON players(game_id);
+CREATE INDEX IF NOT EXISTS idx_trades_game_round_stock ON trades(game_id, round_no, stock_id);
+CREATE INDEX IF NOT EXISTS idx_secrets_game_stock_round ON secrets(game_id, stock_id, starts_round, ends_round);
+CREATE INDEX IF NOT EXISTS idx_stock_history_game_round ON stock_history(game_id, round_no);

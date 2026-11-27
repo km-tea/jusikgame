@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ALT_DELTAS, getAltLogoPoints } from "../shared/alt-graph.js";
 
 const api = async (path, body, token) => {
@@ -67,6 +67,11 @@ export default function App() {
   const [room, setRoom] = useState(() => localStorage.getItem("mystery_exchange_room") || "");
   const [name, setName] = useState(() => localStorage.getItem("mystery_exchange_name") || "");
   const [pin, setPin] = useState("");
+  const [teacherUsername, setTeacherUsername] = useState("");
+  const [teacherPassword, setTeacherPassword] = useState("");
+  const [teacherDisplayName, setTeacherDisplayName] = useState("");
+  const [teacherAuthMode, setTeacherAuthMode] = useState("login");
+  const [teacherAccount, setTeacherAccount] = useState(() => { try { return JSON.parse(localStorage.getItem("mystery_exchange_teacher_account") || "null"); } catch { return null; } });
   const [token, setToken] = useState(() => localStorage.getItem("mystery_exchange_token") || "");
   const [game, setGame] = useState(null);
   const [state, setState] = useState(null);
@@ -75,24 +80,56 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [teacherToken, setTeacherToken] = useState(() => localStorage.getItem("mystery_exchange_teacher_token") || "");
+  const [teacherSessionToken, setTeacherSessionToken] = useState(() => localStorage.getItem("mystery_exchange_teacher_session") || "");
+  const [teacherGames, setTeacherGames] = useState([]);
+  const [schoolName, setSchoolName] = useState("");
+  const [grade, setGrade] = useState("6학년");
+  const [className, setClassName] = useState("1반");
   const [settings, setSettings] = useState({ rounds: 24, minutes: 5 });
   const [engineTest, setEngineTest] = useState(null);
   const [teacherTab, setTeacherTab] = useState("operations");
   const [testingEngine, setTestingEngine] = useState(false);
   const [teacherSelectedPlayer, setTeacherSelectedPlayer] = useState("");
   const [teacherPreviewStock, setTeacherPreviewStock] = useState("");
+  const refreshingRef = useRef(false);
 
   const refresh = async () => {
-    if (!token) return;
+    if (!token || refreshingRef.current) return;
+    refreshingRef.current = true;
     try { const s = await api("state", null, token); setState(s); setGame(s.game); }
     catch (e) { setMessage(e.message); }
+    finally { refreshingRef.current = false; }
   };
   useEffect(() => {
     if (!token) return;
     refresh();
-    const id = setInterval(refresh, 1000);
+    const id = setInterval(refresh, 3000);
     return () => clearInterval(id);
   }, [token]);
+
+  // 남은 시간은 서버를 매초 호출하지 않고 브라우저에서 부드럽게 감소시킨다.
+  useEffect(() => {
+    if (state?.game?.status !== "running") return;
+    const id = setInterval(() => setState(prev => {
+      if (!prev?.game || prev.game.status !== "running") return prev;
+      return { ...prev, game: { ...prev.game, seconds_remaining: Math.max(0, Number(prev.game.seconds_remaining || 0) - 1) } };
+    }), 1000);
+    return () => clearInterval(id);
+  }, [state?.game?.status, state?.game?.round_started_at]);
+
+  useEffect(() => {
+    if (mode !== "teacher" || !teacherSessionToken) return;
+    let cancelled = false;
+    const loadGames = async () => {
+      try {
+        const result = await api("teacher-games", {}, teacherSessionToken);
+        if (!cancelled) setTeacherGames(result.games || []);
+      } catch (e) { if (!cancelled) { setMessage(e.message); if (String(e.message).includes("인증") || String(e.message).includes("로그인")) { localStorage.removeItem("mystery_exchange_teacher_session"); setTeacherSessionToken(""); setToken(""); setTeacherToken(""); setState(null); } } }
+    };
+    loadGames();
+    const id = setInterval(loadGames, 15000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [mode, teacherSessionToken]);
 
   const act = async fn => {
     setBusy(true); setMessage("");
@@ -115,13 +152,39 @@ export default function App() {
     setToken(d.token); setMode("player");
     if (d.reconnected) setMessage("기존 참가자 정보로 재접속했습니다. 이전 자산과 거래 기록을 이어서 이용할 수 있습니다.");
   });
+  const teacherLogin = () => act(async () => {
+    const d = await api("teacher-login", { pin, action: teacherAuthMode, username: teacherUsername, password: teacherPassword, display_name: teacherDisplayName });
+    localStorage.setItem("mystery_exchange_teacher_session", d.teacher_session_token);
+    localStorage.setItem("mystery_exchange_teacher_account", JSON.stringify(d.teacher));
+    localStorage.setItem("mystery_exchange_role", "teacher");
+    setTeacherSessionToken(d.teacher_session_token); setTeacherAccount(d.teacher); setMode("teacher");
+    setPin(""); setTeacherPassword("");
+    const list = await api("teacher-games", {}, d.teacher_session_token);
+    setTeacherGames(list.games || []);
+    const first = (list.games || [])[0];
+    if (first) {
+      setToken(first.teacher_token); setTeacherToken(first.teacher_token); setRoom(first.room_code);
+      localStorage.setItem("mystery_exchange_token", first.teacher_token);
+      localStorage.setItem("mystery_exchange_teacher_token", first.teacher_token);
+      localStorage.setItem("mystery_exchange_room", first.room_code);
+    } else { setToken(""); setTeacherToken(""); setState(null); }
+    setMessage(d.registered ? "교사 계정이 생성되었습니다. 기존 게임방이 있다면 최초 계정에 연결됩니다." : `${d.teacher.display_name} 교사 계정으로 로그인했습니다.`);
+  });
   const create = () => act(async () => {
-    const d = await api("create", { pin, rounds: settings.rounds, round_minutes: settings.minutes });
+    const d = await api("create", { teacher_session_token: teacherSessionToken, school_name: schoolName, grade, class_name: className, rounds: settings.rounds, round_minutes: settings.minutes });
     localStorage.setItem("mystery_exchange_token", d.teacher_token); localStorage.setItem("mystery_exchange_teacher_token", d.teacher_token); localStorage.setItem("mystery_exchange_role", "teacher"); localStorage.setItem("mystery_exchange_room", d.room_code);
     setTeacherToken(d.teacher_token); setRoom(d.room_code); setToken(d.teacher_token); setMode("teacher");
+    const list = await api("teacher-games", {}, teacherSessionToken); setTeacherGames(list.games || []);
+    setState(null);
   });
+  const selectTeacherGame = selectedGame => {
+    setToken(selectedGame.teacher_token); setTeacherToken(selectedGame.teacher_token); setRoom(selectedGame.room_code); setState(null);
+    localStorage.setItem("mystery_exchange_token", selectedGame.teacher_token);
+    localStorage.setItem("mystery_exchange_teacher_token", selectedGame.teacher_token);
+    localStorage.setItem("mystery_exchange_room", selectedGame.room_code);
+  };
 
-  if (!token) return <main className="shell">
+  if (!token && mode !== "teacher") return <main className="shell">
     <header className="brand"><div className="mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
     <section className="home-grid">
       <article className="panel">
@@ -130,10 +193,13 @@ export default function App() {
         <button disabled={busy || !room.trim() || !name.trim()} onClick={join}>거래소 입장</button>
       </article>
       <article className="panel">
-        <h2>교사용 게임 만들기</h2><label>교사 인증 번호</label><input type="password" value={pin} onChange={e=>setPin(e.target.value)} placeholder="교사 PIN"/>
-        <label>게임 라운드</label><select value={settings.rounds} onChange={e=>setSettings({...settings,rounds:Number(e.target.value)})}><option value="24">24라운드</option><option value="15">15라운드</option></select>
-        <label>라운드 시간</label><select value={settings.minutes} onChange={e=>setSettings({...settings,minutes:Number(e.target.value)})}>{[1,2,3,4,5].map(n=><option value={n}>{n}분</option>)}</select>
-        <button className="gold" disabled={busy || !pin} onClick={create}>새 게임방 만들기</button>
+        <h2>교사용 관리실</h2><p className="muted">공용 교사 인증 번호로 교사 여부를 확인한 뒤, 개인 교사 계정으로 로그인합니다. 게임방은 계정 소유자에게만 표시됩니다.</p>
+        <div className="teacher-auth-switch"><button type="button" className={teacherAuthMode==="login"?"active":"ghost"} onClick={()=>setTeacherAuthMode("login")}>기존 교사 로그인</button><button type="button" className={teacherAuthMode==="register"?"active":"ghost"} onClick={()=>setTeacherAuthMode("register")}>처음 계정 만들기</button></div>
+        <label>교사 공용 인증 번호</label><input type="password" value={pin} onChange={e=>setPin(e.target.value)} placeholder="교사 공용 PIN"/>
+        <label>개인 교사 계정 아이디</label><input value={teacherUsername} onChange={e=>setTeacherUsername(e.target.value)} placeholder="영문·숫자 또는 한글 3~30자" autoComplete="username"/>
+        {teacherAuthMode==="register" && <><label>교사 표시 이름</label><input value={teacherDisplayName} onChange={e=>setTeacherDisplayName(e.target.value)} placeholder="예: 김교사"/></>}
+        <label>개인 비밀번호</label><input type="password" value={teacherPassword} onChange={e=>setTeacherPassword(e.target.value)} placeholder="10자 이상" autoComplete={teacherAuthMode==="login"?"current-password":"new-password"}/>
+        <button className="gold" disabled={busy || !pin || !teacherUsername.trim() || teacherPassword.length<10} onClick={teacherLogin}>{teacherAuthMode==="register"?"교사 개인 계정 만들기":"내 게임방 관리실 입장"}</button>
       </article>
     </section>
     {message && <p className="error">{message}</p>}
@@ -141,10 +207,20 @@ export default function App() {
   </main>;
 
   if (mode === "teacher") return <main className="shell">
-    <header className="top"><div><div className="eyebrow">TEACHER CONTROL</div><h1>교사용 관리실</h1></div><button className="ghost" onClick={()=>{["mystery_exchange_token","mystery_exchange_teacher_token","mystery_exchange_role","mystery_exchange_room","mystery_exchange_name"].forEach(k=>localStorage.removeItem(k));setToken("");setTeacherToken("");setMode("home");setState(null);}}>나가기</button></header>
-    <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>
-    <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button></nav>
-    {teacherTab==="operations" && <>
+    <header className="top"><div><div className="eyebrow">TEACHER CONTROL · {teacherAccount?.display_name || "교사"}</div><h1>교사용 관리실</h1></div><button className="ghost" onClick={()=>{["mystery_exchange_token","mystery_exchange_teacher_token","mystery_exchange_teacher_session","mystery_exchange_role","mystery_exchange_room","mystery_exchange_name","mystery_exchange_teacher_account"].forEach(k=>localStorage.removeItem(k));setToken("");setTeacherToken("");setTeacherSessionToken("");setTeacherAccount(null);setMode("home");setState(null);}}>나가기</button></header>
+    {!teacherSessionToken && <section className="panel"><h2>교사 계정 인증</h2><p className="muted">공용 교사 인증 번호와 개인 교사 계정으로 다시 인증해 주세요. 각 계정에는 본인이 만든 게임방만 표시됩니다.</p><div className="teacher-auth-switch"><button type="button" className={teacherAuthMode==="login"?"active":"ghost"} onClick={()=>setTeacherAuthMode("login")}>기존 교사 로그인</button><button type="button" className={teacherAuthMode==="register"?"active":"ghost"} onClick={()=>setTeacherAuthMode("register")}>처음 계정 만들기</button></div><label>교사 공용 인증 번호</label><input type="password" value={pin} onChange={e=>setPin(e.target.value)} placeholder="교사 공용 PIN"/><label>개인 교사 계정 아이디</label><input value={teacherUsername} onChange={e=>setTeacherUsername(e.target.value)} placeholder="교사 계정 아이디"/>{teacherAuthMode==="register"&&<><label>교사 표시 이름</label><input value={teacherDisplayName} onChange={e=>setTeacherDisplayName(e.target.value)} placeholder="교사 이름"/></>}<label>개인 비밀번호</label><input type="password" value={teacherPassword} onChange={e=>setTeacherPassword(e.target.value)} placeholder="10자 이상"/><button className="gold" disabled={busy||!pin||!teacherUsername.trim()||teacherPassword.length<10} onClick={teacherLogin}>{teacherAuthMode==="register"?"교사 개인 계정 만들기":"내 게임방 관리실 입장"}</button></section>}
+    <section className="panel teacher-game-list-panel">
+      <div className="section-title"><h2>내 게임방</h2><small>{teacherGames.length}개 학급</small></div>
+      <div className="teacher-game-list">{teacherGames.map(g=><button type="button" key={g.id} className={`teacher-game-card ${token===g.teacher_token?"active":""}`} onClick={()=>selectTeacherGame(g)}><span><b>{g.school_name || "기존 게임"} · {g.grade || ""} {g.class_name || ""}</b><small>{g.room_code} · {g.current_round}/{g.total_rounds}라운드</small></span><em>{({waiting:"대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소"})[g.status] || g.status}</em></button>)}{!teacherGames.length&&<p className="muted">아직 생성한 게임방이 없습니다. 아래에서 첫 게임방을 만들어 주세요.</p>}</div>
+    </section>
+    <section className="panel teacher-create-panel">
+      <h2>새 학급 게임방 만들기</h2>
+      <div className="teacher-create-grid"><div><label>학교명</label><input value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="예: 행복초등학교"/></div><div><label>학년</label><select value={grade} onChange={e=>setGrade(e.target.value)}>{["1학년","2학년","3학년","4학년","5학년","6학년","중학교","기타"].map(v=><option key={v}>{v}</option>)}</select></div><div><label>반</label><input value={className} onChange={e=>setClassName(e.target.value)} placeholder="예: 1반"/></div><div><label>게임 라운드</label><select value={settings.rounds} onChange={e=>setSettings({...settings,rounds:Number(e.target.value)})}><option value="24">24라운드</option><option value="15">15라운드</option></select></div><div><label>라운드 시간</label><select value={settings.minutes} onChange={e=>setSettings({...settings,minutes:Number(e.target.value)})}>{[1,2,3,4,5].map(n=><option value={n}>{n}분</option>)}</select></div></div>
+      <button className="gold" disabled={busy || !teacherSessionToken || !schoolName.trim() || !className.trim()} onClick={create}>학급 게임방 생성</button>
+    </section>
+    {token && <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>}
+    {token && <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button></nav>}
+    {token && teacherTab==="operations" && <>
     <section className="panel">
       <h2>게임 시작 및 진행</h2>
       <p className="muted">학생 입장 여부를 확인한 뒤 게임을 시작하세요. 시작 후 학생 화면에 1라운드와 남은 시간이 표시됩니다.</p>
@@ -165,7 +241,7 @@ export default function App() {
       {engineTest && <div className="engine-test-results"><div className="engine-test-summary"><b>{engineTest.passed}/{engineTest.total}개 통과</b><span className={engineTest.failed?"test-fail":"test-pass"}>{engineTest.failed?`${engineTest.failed}개 실패`:"모든 테스트 통과"}</span></div>{engineTest.results.map((r,i)=><div className="engine-test-row" key={i}><span className={r.passed?"test-pass":"test-fail"}>{r.passed?"✓":"✕"}</span><div><b>{r.name}</b><small>{r.detail}</small></div></div>)}</div>}
     </section>
     </>}
-    {teacherTab==="management" && <>
+    {token && teacherTab==="management" && <>
       <section className="panel"><h2>참가자별 자산 현황</h2><p className="muted">현재 보유 현금과 주식 평가액을 합산한 실시간 현황입니다.</p>
         <div className="management-table"><div className="management-row management-head"><b>참가자</b><b>현금</b><b>주식 평가액</b><b>총자산</b><b>시크릿</b></div>
         {(state?.player_details||[]).map((p,i)=><div className="management-row" key={p.id}><b>{i+1}. {p.name}</b><span>{won(p.cash)}</span><span>{won(p.stock_value)}</span><strong>{won(p.total_asset)}</strong><span>{p.secret_used?"사용 완료":"미사용"}</span></div>)}
@@ -179,7 +255,7 @@ export default function App() {
         {(state?.trade_history||[]).length ? <div className="management-table"><div className="management-row trade-head"><b>라운드</b><b>학생</b><b>종목</b><b>거래</b><b>수량</b><b>단가</b></div>{state.trade_history.map(t=><div className="management-row trade-row" key={t.id}><span>{t.round_no}R</span><b>{t.player_name}</b><span>{t.stock_name}</span><span className={t.side==="buy"?"up":"down"}>{t.side==="buy"?"매수":"매도"}</span><span>{t.quantity}주</span><span>{won(t.unit_price)}</span></div>)}</div> : <p className="muted">아직 거래 내역이 없습니다.</p>}
       </section>
     </>}
-    {teacherTab==="student" && <section className="panel student-preview-panel">
+    {token && teacherTab==="student" && <section className="panel student-preview-panel">
       <h2>학생 거래 화면 미리보기</h2>
       <p className="muted">학생을 선택하면 해당 학생에게 보이는 종목 가격·거래 현황과 보유 자산을 확인할 수 있습니다. 실제 거래 조작은 학생 기기에서 진행됩니다.</p>
       <label>확인할 학생</label>

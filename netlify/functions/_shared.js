@@ -23,6 +23,11 @@ export const tokenOf = e => {
 };
 export const makeToken = () => crypto.randomBytes(32).toString("hex");
 export const roomCode = () => crypto.randomBytes(3).toString("hex").toUpperCase();
+export async function authTeacherSession(client, token) {
+  if (!token) return null;
+  const r = await client.query("SELECT token,teacher_id,created_at FROM teacher_sessions WHERE token=$1 AND teacher_id IS NOT NULL AND (expires_at IS NULL OR expires_at>now())", [token]);
+  return r.rowCount ? r.rows[0] : null;
+}
 export async function auth(client, token) {
   const p = await client.query("SELECT id,game_id,name,cash,secret_used FROM players WHERE token=$1",[token]);
   if (p.rowCount) return { type:"player", player:p.rows[0] };
@@ -101,16 +106,27 @@ export async function finishRound(client, game) {
       ON CONFLICT(game_id,round_no,stock_id) DO UPDATE SET price=EXCLUDED.price,change_amount=EXCLUDED.change_amount,buy_volume=EXCLUDED.buy_volume,sell_volume=EXCLUDED.sell_volume,total_held=EXCLUDED.total_held`,
       [game.id,snapshotRound,s.id,price,result.changeAmount,v.buys,v.sells,getHeld(s.name)]);
   }
-  const players=(await client.query("SELECT * FROM players WHERE game_id=$1",[game.id])).rows;
-  const values=[];
-  for (const p of players) {
-    const pv=(await client.query(`SELECT COALESCE(SUM(po.quantity*gs.price),0)::bigint stock_value
-      FROM portfolios po JOIN game_stocks gs ON gs.stock_id=po.stock_id AND gs.game_id=$2 WHERE po.player_id=$1`,[p.id,game.id])).rows[0].stock_value;
-    values.push({id:p.id,cash:Number(p.cash),stock_value:Number(pv),total:Number(p.cash)+Number(pv)});
-  }
-  values.sort((a,b)=>b.total-a.total);
-  for (let i=0;i<values.length;i++) await client.query(`INSERT INTO asset_history(game_id,round_no,player_id,cash,stock_value,total_asset,rank)
-    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(game_id,round_no,player_id) DO UPDATE SET cash=EXCLUDED.cash,stock_value=EXCLUDED.stock_value,total_asset=EXCLUDED.total_asset,rank=EXCLUDED.rank`,[game.id,snapshotRound,values[i].id,values[i].cash,values[i].stock_value,values[i].total,i+1]);
+  // 학생마다 별도 평가액 조회/기록을 반복하지 않고 한 번의 집계 쿼리로
+  // 전체 자산과 순위를 계산해 라운드 종료 시 데이터베이스 왕복을 줄인다.
+  await client.query(`WITH totals AS (
+    SELECT p.id,p.cash,
+      COALESCE(SUM(po.quantity*gs.price),0)::bigint AS stock_value,
+      (p.cash+COALESCE(SUM(po.quantity*gs.price),0))::bigint AS total_asset
+    FROM players p
+    LEFT JOIN portfolios po ON po.player_id=p.id
+    LEFT JOIN game_stocks gs ON gs.game_id=p.game_id AND gs.stock_id=po.stock_id
+    WHERE p.game_id=$1
+    GROUP BY p.id
+  ), ranked AS (
+    SELECT id,cash,stock_value,total_asset,
+      ROW_NUMBER() OVER(ORDER BY total_asset DESC,id)::int AS rank
+    FROM totals
+  )
+  INSERT INTO asset_history(game_id,round_no,player_id,cash,stock_value,total_asset,rank)
+  SELECT $1,$2,id,cash,stock_value,total_asset,rank FROM ranked
+  ON CONFLICT(game_id,round_no,player_id) DO UPDATE SET
+    cash=EXCLUDED.cash,stock_value=EXCLUDED.stock_value,
+    total_asset=EXCLUDED.total_asset,rank=EXCLUDED.rank`,[game.id,snapshotRound]);
   await client.query("UPDATE rounds SET status='ended',ended_at=now() WHERE game_id=$1 AND round_no=$2",[game.id,roundNo]);
   if (isFinalRound) {
     await client.query("UPDATE games SET status='finished' WHERE id=$1",[game.id]);

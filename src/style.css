@@ -66,3 +66,22 @@
 .student-top-mark .alt-logo-graph{width:100%;height:100%}
 .student-top-brand h1{font-size:clamp(22px,3.5vw,32px)}
 @media(max-width:760px){.student-top{align-items:center}.student-top-brand{gap:8px}.student-top-mark{width:32px;height:32px;flex-basis:32px;padding:4px}.student-top-brand h1{font-size:22px}}
+
+/* 학급별 게임방 관리 */
+.teacher-game-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.teacher-game-card{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#0f1a2a;color:#edf2f8;border:1px solid #2b3d54;padding:14px;min-width:0}
+.teacher-game-card span{display:flex;flex-direction:column;gap:5px;min-width:0}
+.teacher-game-card b{font-size:13px;overflow-wrap:anywhere}
+.teacher-game-card small{font-size:11px;color:#93a2b6}
+.teacher-game-card em{font-style:normal;font-size:11px;color:#e7b858;white-space:nowrap}
+.teacher-game-card.active{border-color:#d9a441;background:#26364b}
+.teacher-create-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
+.teacher-create-grid label{display:block;color:#aeb9ca;font-size:12px;margin:14px 0 7px}
+.teacher-create-panel>button{width:100%;margin-top:18px}
+@media(max-width:700px){.teacher-game-list{grid-template-columns:1fr}.teacher-create-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* 개인 교사 계정 인증 */
+.teacher-auth-switch{display:flex;gap:8px;margin:12px 0 16px;flex-wrap:wrap}
+.teacher-auth-switch button{flex:1;min-width:130px}
+.teacher-auth-switch button.active{background:var(--accent,#d8a84e);color:#172033;border-color:transparent}

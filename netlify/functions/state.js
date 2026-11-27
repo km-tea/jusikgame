@@ -1,4 +1,4 @@
-import {db,json,tokenOf,auth,activeSecret,finishRound} from "./_shared.js";
+import {db,json,tokenOf,auth,finishRound} from "./_shared.js";
 const rulesFor=(round,total)=>{
  const items={
  "맛소금융":[[20,"4개 이상의"],[5,"주식이"],[15,"상승할"],[5,"경우"],[0,"다음 라운드 +20%,"],[20,"4개 이상의"],[5,"주식이"],[15,"하락할 경우"],[0,"다음"],[10,"라운드 -10%"]],
@@ -27,20 +27,20 @@ export async function handler(e){
   const a=await auth(c,tokenOf(e));
   if(!a)return json(403,{error:"로그인이 필요합니다."});
   const gameId=a.type==="teacher"?a.game.id:a.player.game_id;
-  // 학생들의 1초 간격 화면 갱신은 일반 조회로 처리한다. 라운드 종료 시점에만
+  // 학생들의 주기적 화면 갱신은 일반 조회로 처리한다. 라운드 종료 시점에만
   // 잠금을 걸어 여러 학생의 조회가 거래/시작 요청을 막지 않게 한다.
-  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1",[gameId])).rows[0];
+  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1",[gameId])).rows[0];
   if(!g)return json(404,{error:"게임방 정보를 찾을 수 없습니다."});
   let roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
   let elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
   if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
     await c.query("BEGIN"); inTx=true;
-    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
+    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
     roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
     elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
     if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
       await finishRound(c,g);
-      g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1",[gameId])).rows[0];
+      g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1",[gameId])).rows[0];
     }
     await c.query("COMMIT"); inTx=false;
   }
@@ -74,9 +74,11 @@ export async function handler(e){
     FROM portfolios po JOIN players p ON p.id=po.player_id
     WHERE p.game_id=$1 GROUP BY po.stock_id`,[gameId])).rows;
   const heldByStock=new Map(heldRows.map(row=>[Number(row.stock_id),Number(row.total_held)]));
+  const activeSecretRows=(await c.query("SELECT DISTINCT stock_id FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2",[gameId,g.current_round])).rows;
+  const activeSecretIds=new Set(activeSecretRows.map(row=>Number(row.stock_id)));
   const out=[];
   for(const stock of stocks){
-   const secret=await activeSecret(c,gameId,stock.id,g.current_round);
+   const secret=activeSecretIds.has(Number(stock.id));
    const volume=volumeByStock.get(Number(stock.id))||{buy_volume:0,sell_volume:0};
    const hide=secret&&a.type!=="teacher";
    out.push({id:stock.id,name:stock.name,price:hide?null:Number(stock.price),change_amount:hide?null:Number(stock.change_amount),
@@ -94,7 +96,7 @@ export async function handler(e){
   const hidden=a.type==="player" && (await c.query("SELECT 1 FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2 LIMIT 1",[gameId,g.current_round])).rowCount>0;
   const rankPlayers=players.map((p,index)=>({id:p.id,name:p.name,total_asset:hidden&&a.type!=="teacher"?null:Number(p.total_asset),rank:index+1}));
   const rules=rulesFor(g.current_round,g.total_rounds);
-  const gameView={...g,seconds_remaining:secondsRemaining};
+  const gameView={...g,seconds_remaining:secondsRemaining,server_time:Date.now()};
   if(a.type==="teacher"){
    const tradeHistory=(await c.query(`SELECT t.id,p.name player_name,s.name stock_name,t.round_no,t.side,t.quantity,t.unit_price,t.created_at
     FROM trades t JOIN players p ON p.id=t.player_id JOIN stocks s ON s.id=t.stock_id

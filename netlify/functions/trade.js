@@ -18,13 +18,13 @@ export async function handler(event) {
       return json(403, { error: "학생 로그인 정보가 없습니다." });
     }
 
-    const game = (await client.query("SELECT * FROM games WHERE id=$1 FOR UPDATE", [user.player.game_id])).rows[0];
+    const game = (await client.query("SELECT * FROM games WHERE id=$1 FOR SHARE", [user.player.game_id])).rows[0];
     if (!game || game.status !== "running") {
       await client.query("ROLLBACK");
       return json(409, { error: "현재 거래할 수 있는 상태가 아닙니다." });
     }
 
-    const stock = (await client.query("SELECT * FROM game_stocks WHERE game_id=$1 AND stock_id=$2 FOR UPDATE", [game.id, stockId])).rows[0];
+    const stock = (await client.query("SELECT * FROM game_stocks WHERE game_id=$1 AND stock_id=$2", [game.id, stockId])).rows[0];
     if (!stock) {
       await client.query("ROLLBACK");
       return json(404, { error: "종목을 찾을 수 없습니다." });
