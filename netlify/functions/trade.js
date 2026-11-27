@@ -59,7 +59,7 @@ export async function handler(event) {
     const updated = (await client.query("SELECT cash FROM players WHERE id=$1", [user.player.id])).rows[0];
     const holding = (await client.query("SELECT quantity FROM portfolios WHERE player_id=$1 AND stock_id=$2", [user.player.id, stockId])).rows[0];
     await client.query("COMMIT");
-    return json(200, { ok: true, side, quantity: q, unit_price: price, amount, cash: Number(updated.cash), holding: Number(holding?.quantity || 0) });
+    return json(200, { ok: true, side, quantity: q, unit_price: price, amount, cash: Number(updated.cash), holding: Number(holding?.quantity || 0), message: `${side === "buy" ? "매수" : "매도"}가 완료되었습니다. (${q}주)` });
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
     return json(500, { error: error.message });

@@ -42,7 +42,7 @@ export async function handler(event) {
     }
     await client.query("COMMIT");
     return json(200, { ok: true, applied: !already.rowCount, starts_round: window.starts, ends_round: window.ends,
-      message: already.rowCount ? "이번 라운드의 시크릿 효과는 이미 적용되었습니다. 사용 기회는 소모되었습니다." : "시크릿이 등록되었습니다." });
+      message: already.rowCount ? "이번 라운드의 시크릿 효과는 이미 적용되었습니다. 사용 기회는 소모되었습니다." : `시크릿이 등록되었습니다. ${window.starts}~${window.ends}라운드에 적용됩니다.` });
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
     return json(500, { error: error.message });

@@ -1,13 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 const api = async (path, body, token) => {
-  const r = await fetch(`/api/${path}`, {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined
+  // Netlify rewrite(/api/*)를 거치지 않고 Functions 주소를 직접 호출한다.
+  // POST 본문과 Authorization 헤더가 리다이렉트 과정에서 누락되는 환경을 피한다.
+  const r = await fetch(`/.netlify/functions/${path}`, {
+    method: body !== undefined && body !== null ? "POST" : "GET",
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { "Accept": "application/json", ...(body !== undefined && body !== null ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body !== undefined && body !== null ? JSON.stringify(body) : undefined
   });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || "요청을 처리하지 못했습니다.");
+  const raw = await r.text();
+  let data;
+  try { data = raw ? JSON.parse(raw) : {}; }
+  catch { throw new Error(`서버 응답을 읽지 못했습니다. (${path}, HTTP ${r.status})`); }
+  if (!r.ok) throw new Error(data.error || `요청 실패 (${path}, HTTP ${r.status})`);
   return data;
 };
 const won = n => `${Math.round(Number(n || 0)).toLocaleString("ko-KR")}원`;
@@ -46,8 +53,13 @@ export default function App() {
 
   const act = async fn => {
     setBusy(true); setMessage("");
-    try { await fn(); await refresh(); }
-    catch (e) { setMessage(e.message); }
+    try {
+      const result = await fn();
+      await refresh();
+      if (result?.message) setMessage(result.message);
+      else if (result?.ok) setMessage("처리가 완료되었습니다.");
+    }
+    catch (e) { setMessage(e.message || "요청을 처리하지 못했습니다."); }
     finally { setBusy(false); }
   };
 
@@ -136,7 +148,7 @@ export default function App() {
     {selected && chosen && <div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="trade-modal" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setSelected(null)}>×</button><div className="eyebrow">STOCK DETAIL</div><h2>{chosen.name}</h2><div className="price-big">{chosen.price==null?"시크릿 적용 중":won(chosen.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{chosen.buy_volume==null?"비공개":chosen.buy_volume+"주"}</b></div><div><small>라운드 매도량</small><b>{chosen.sell_volume==null?"비공개":chosen.sell_volume+"주"}</b></div><div><small>전체 보유량</small><b>{chosen.total_held==null?"비공개":chosen.total_held+"주"}</b></div></div>
       <label>거래 수량</label><input type="number" min="1" step="1" value={qty} onChange={e=>setQty(Math.max(1,Number(e.target.value)||1))}/>
       <div className="estimate">예상 거래 금액: {chosen.price==null?"가격 비공개":won(chosen.price*qty)}</div>
-      <div className="actions"><button disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:qty},token))}>매수</button><button className="danger" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:qty},token))}>매도</button><button className="gold" disabled={busy || state?.game?.status!=="running" || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
+      <div className="actions"><button disabled={busy} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:qty},token))}>매수</button><button className="danger" disabled={busy} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:qty},token))}>매도</button><button className="gold" disabled={busy || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
       <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 같은 라운드의 시크릿 효과는 한 번만 적용됩니다.</small>
     </section></div>}
     {message && <div className="toast">{message}<button onClick={()=>setMessage("")}>확인</button></div>}

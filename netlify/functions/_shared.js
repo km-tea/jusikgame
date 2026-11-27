@@ -9,8 +9,18 @@ export function db() {
   return pool;
 }
 export const json = (statusCode, body) => ({ statusCode, headers: { "Content-Type":"application/json", "Access-Control-Allow-Origin": process.env.APP_ORIGIN || "*" }, body: JSON.stringify(body) });
-export const bodyOf = e => { try { return JSON.parse(e.body || "{}"); } catch { return {}; } };
-export const tokenOf = e => (e.headers?.authorization || e.headers?.Authorization || "").replace(/^Bearer\s+/i,"");
+export const bodyOf = e => {
+  try {
+    const raw = e.isBase64Encoded && e.body ? Buffer.from(e.body, "base64").toString("utf8") : (e.body || "{}");
+    return JSON.parse(raw || "{}");
+  } catch { return {}; }
+};
+export const tokenOf = e => {
+  const headers = e.headers || {};
+  const multi = e.multiValueHeaders || {};
+  const raw = headers.authorization || headers.Authorization || multi.authorization?.[0] || multi.Authorization?.[0] || "";
+  return String(raw).replace(/^Bearer\s+/i, "").trim();
+};
 export const makeToken = () => crypto.randomBytes(32).toString("hex");
 export const roomCode = () => crypto.randomBytes(3).toString("hex").toUpperCase();
 export async function auth(client, token) {
