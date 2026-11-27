@@ -1,0 +1,2 @@
+import {db,json,tokenOf,auth} from "./_shared.js";
+export async function handler(e){const c=await db().connect();try{const a=await auth(c,tokenOf(e));if(!a||a.type!=="teacher")return json(403,{error:"교사 권한이 필요합니다."});await c.query("UPDATE games SET status='running',round_started_at=now() WHERE id=$1 AND status='paused'",[a.game.id]);return json(200,{ok:true});}catch(x){return json(500,{error:x.message});}finally{c.release();}}
