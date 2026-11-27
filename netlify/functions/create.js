@@ -1,4 +1,5 @@
 import { db, json, bodyOf, makeToken, roomCode } from "./_shared.js";
+import { ALT_DELTAS } from "./engine.js";
 export async function handler(event) {
   if (event.httpMethod!=="POST") return json(405,{error:"POST 요청만 허용됩니다."});
   const {pin,rounds=24,round_minutes=5}=bodyOf(event);
@@ -12,8 +13,8 @@ export async function handler(event) {
     const names=["맛소금융","무조건설","방어제철","알트엔터","열림보안","코요테크","후자전자"];
     await client.query(`INSERT INTO game_stocks(game_id,stock_id,price,previous_price,change_amount,alt_deltas)
       SELECT $1,id,10000,10000,0,
-      CASE WHEN name='알트엔터' THEN '[-500,-300,700,-600,-400,-500,-300,800,-600,-400,-500,-300,900,-600,-500,-400,-300,-500,-400,-300,-500,-400,-300,-500]'::jsonb ELSE '[]'::jsonb END
-      FROM stocks WHERE name=ANY($2)`,[gameId,names]);
+      CASE WHEN name='알트엔터' THEN $3::jsonb ELSE '[]'::jsonb END
+      FROM stocks WHERE name=ANY($2)`,[gameId,names,JSON.stringify(ALT_DELTAS)]);
     await client.query("INSERT INTO rounds(game_id,round_no,status) VALUES($1,1,'pending')",[gameId]);
     return json(200,{room_code:code,teacher_token:token});
   } catch(e){return json(500,{error:e.message});} finally{client.release();}

@@ -28,6 +28,8 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [teacherToken, setTeacherToken] = useState("");
   const [settings, setSettings] = useState({ rounds: 24, minutes: 5 });
+  const [engineTest, setEngineTest] = useState(null);
+  const [testingEngine, setTestingEngine] = useState(false);
 
   const refresh = async () => {
     if (!token) return;
@@ -85,6 +87,10 @@ export default function App() {
         <button className="gold" disabled={busy || state?.game?.status!=="paused"} onClick={()=>act(()=>api("resume",{},token))}>게임 재개</button>
         <button className="danger" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("advance",{},token))}>라운드 강제 종료</button>
       </div>
+    </section>
+    <section className="panel engine-test-panel">
+      <div className="engine-test-heading"><div><h2>주가 변동 엔진 점검</h2><p className="muted">실제 게임 데이터는 변경하지 않고, 현재 적용된 계산식에 가상 데이터를 넣어 검사합니다.</p></div><button className="gold" disabled={testingEngine} onClick={async()=>{setTestingEngine(true);setEngineTest(null);try{const result=await api("engine-test",{},token);setEngineTest(result);}catch(e){setMessage(e.message);}finally{setTestingEngine(false);}}}>{testingEngine?"검사 중…":"테스트 실행"}</button></div>
+      {engineTest && <div className="engine-test-results"><div className="engine-test-summary"><b>{engineTest.passed}/{engineTest.total}개 통과</b><span className={engineTest.failed?"test-fail":"test-pass"}>{engineTest.failed?`${engineTest.failed}개 실패`:"모든 테스트 통과"}</span></div>{engineTest.results.map((r,i)=><div className="engine-test-row" key={i}><span className={r.passed?"test-pass":"test-fail"}>{r.passed?"✓":"✕"}</span><div><b>{r.name}</b><small>{r.detail}</small></div></div>)}</div>}
     </section>
     <section className="panel"><h2>참가자 및 순위</h2>{(state?.players||[]).map((p,i)=><div className="rank-row"><span>{i+1}위　{p.name}</span><b>{p.total_asset==null?"비공개":won(p.total_asset)}</b></div>)}</section>
     <section className="panel"><h2>주가 현황 (교사용 전체 공개)</h2><StockTable stocks={state?.stocks||[]} onPick={()=>{}} /></section>

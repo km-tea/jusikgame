@@ -1,3 +1,4 @@
+import { calculateRound } from "./engine.js";
 import pg from "pg";
 import crypto from "node:crypto";
 const { Pool } = pg;
@@ -60,39 +61,35 @@ export async function finishRound(client, game) {
   const heldRows = (await client.query(`SELECT stock_id,COALESCE(SUM(quantity),0)::int total
     FROM portfolios p JOIN players pl ON pl.id=p.player_id WHERE pl.game_id=$1 GROUP BY stock_id`,[game.id])).rows;
   const held = new Map(heldRows.map(x=>[Number(x.stock_id),Number(x.total)]));
-  const prevHeldRows = (await client.query("SELECT stock_id,total_held FROM stock_history WHERE game_id=$1 AND round_no=$2",[game.id,roundNo-1])).rows;
+  // 현재 라운드 시작 시점의 스냅샷(roundNo)이 직전 라운드 종료 보유량이다.
+  // 다음 라운드 종료 기록은 roundNo+1에 저장되므로 roundNo-1을 조회하면 한 라운드 밀린다.
+  const prevHeldRows = (await client.query("SELECT stock_id,total_held FROM stock_history WHERE game_id=$1 AND round_no=$2",[game.id,roundNo])).rows;
   const prevHeld = new Map(prevHeldRows.map(x=>[Number(x.stock_id),Number(x.total_held)]));
-  const secretRows = (await client.query("SELECT stock_id FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2",[game.id,nextRound])).rows;
-  const secretStockIds = new Set(secretRows.map(x=>Number(x.stock_id)));
+  const secretRows = isFinalRound ? [] : (await client.query("SELECT stock_id FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2",[game.id,nextRound])).rows;
+  const secretStockIds = secretRows.map(x=>Number(x.stock_id));
   const byName = Object.fromEntries(ss.map(s=>[s.name,s]));
   const idByName = Object.fromEntries(ss.map(s=>[s.name,Number(s.id)]));
   const getVol = name => vol.get(idByName[name]) || {buys:0,sells:0};
   const getHeld = name => held.get(idByName[name]) || 0;
   const getPrevHeld = name => prevHeld.get(idByName[name]) ?? 0;
-  const delta = {};
-  delta["방어제철"] = (getHeld("방어제철")-getPrevHeld("방어제철")) * -200;
-  const defenseNew = Math.max(100, Number(byName["방어제철"].price)+delta["방어제철"]);
-  delta["무조건설"] = defenseNew > Number(byName["방어제철"].price) ? Math.round(Number(byName["무조건설"].price)*0.10) : -Math.round(Number(byName["무조건설"].price)*0.10);
-  const alt = byName["알트엔터"].alt_deltas || [];
-  delta["알트엔터"] = Number(alt[roundNo-1] ?? -300);
-  delta["열림보안"] = secretStockIds.has(idByName["후자전자"]) ? Math.round(Number(byName["열림보안"].price)*0.13) : -1000;
-  delta["코요테크"] = Number(getVol("코요테크").buys) > Number(getVol("후자전자").buys) ? 1400 : -700;
-  delta["후자전자"] = getHeld("후자전자")>=10 && getHeld("후자전자")<=30 ? 1500 : -1000;
-  const projected = {};
-  for (const s of ss) if (s.name!=="맛소금융") projected[s.name]=Math.max(100,Number(s.price)+Number(delta[s.name]||0));
-  const rising = Object.entries(projected).filter(([n,p])=>p>Number(byName[n].price)).length;
-  const falling = Object.entries(projected).filter(([n,p])=>p<Number(byName[n].price)).length;
-  const tastePrice = Number(byName["맛소금융"].price);
-  delta["맛소금융"] = rising>=4 ? Math.round(tastePrice*0.20) : falling>=4 ? -Math.round(tastePrice*0.10) : 0;
+  const engine = calculateRound({
+    stocks: ss,
+    roundNo,
+    holdings: Object.fromEntries(ss.map(s=>[s.name,getHeld(s.name)])),
+    previousHoldings: Object.fromEntries(ss.map(s=>[s.name,getPrevHeld(s.name)])),
+    buyVolumes: Object.fromEntries(ss.map(s=>[s.name,Number(getVol(s.name).buys)])),
+    secretStockIds,
+  });
+  const calculated = new Map(engine.stocks.map(s=>[s.id,s]));
   for (const s of ss) {
-    const change = Number(delta[s.name]||0);
-    const price = Math.max(100,Number(s.price)+change);
-    await client.query("UPDATE game_stocks SET previous_price=$1,price=$2,change_amount=$3 WHERE game_id=$4 AND stock_id=$5",[s.price,price,price-Number(s.price),game.id,s.id]);
+    const result = calculated.get(Number(s.id));
+    const price = result.price;
+    await client.query("UPDATE game_stocks SET previous_price=$1,price=$2,change_amount=$3 WHERE game_id=$4 AND stock_id=$5",[s.price,price,result.changeAmount,game.id,s.id]);
     const v = getVol(s.name);
     await client.query(`INSERT INTO stock_history(game_id,round_no,stock_id,price,change_amount,buy_volume,sell_volume,total_held)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT(game_id,round_no,stock_id) DO UPDATE SET price=EXCLUDED.price,change_amount=EXCLUDED.change_amount,buy_volume=EXCLUDED.buy_volume,sell_volume=EXCLUDED.sell_volume,total_held=EXCLUDED.total_held`,
-      [game.id,snapshotRound,s.id,price,price-Number(s.price),v.buys,v.sells,getHeld(s.name)]);
+      [game.id,snapshotRound,s.id,price,result.changeAmount,v.buys,v.sells,getHeld(s.name)]);
   }
   const players=(await client.query("SELECT * FROM players WHERE game_id=$1",[game.id])).rows;
   const values=[];
