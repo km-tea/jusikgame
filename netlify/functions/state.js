@@ -22,32 +22,56 @@ const rulesFor=(round,total)=>{
 };
 export async function handler(e){
  const c=await db().connect();
+ let inTx=false;
  try{
-  await c.query("BEGIN");
   const a=await auth(c,tokenOf(e));
-  if(!a){await c.query("ROLLBACK");return json(403,{error:"로그인이 필요합니다."});}
+  if(!a)return json(403,{error:"로그인이 필요합니다."});
   const gameId=a.type==="teacher"?a.game.id:a.player.game_id;
-  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
-  const roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
-  const elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
-  // Server-side round clock: the game row lock prevents duplicate round transitions.
+  // 학생들의 1초 간격 화면 갱신은 일반 조회로 처리한다. 라운드 종료 시점에만
+  // 잠금을 걸어 여러 학생의 조회가 거래/시작 요청을 막지 않게 한다.
+  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1",[gameId])).rows[0];
+  if(!g)return json(404,{error:"게임방 정보를 찾을 수 없습니다."});
+  let roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
+  let elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
   if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
-    await finishRound(c,g);
-    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1",[gameId])).rows[0];
+    await c.query("BEGIN"); inTx=true;
+    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
+    roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
+    elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
+    if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
+      await finishRound(c,g);
+      g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds FROM games WHERE id=$1",[gameId])).rows[0];
+    }
+    await c.query("COMMIT"); inTx=false;
   }
   const secondsRemaining=g.status==="paused"?Number(g.remaining_seconds ?? 0):g.status==="running"?Math.max(0,Number(g.remaining_seconds ?? Number(g.round_minutes)*60)-Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000)):0;
-  await c.query("COMMIT");
-  const players=(await c.query(`SELECT p.id,p.name,ah.total_asset,ah.rank FROM players p
-   LEFT JOIN asset_history ah ON ah.player_id=p.id AND ah.game_id=p.game_id AND ah.round_no=$2
-   WHERE p.game_id=$1 ORDER BY ah.rank NULLS LAST,p.created_at`,[gameId,g.current_round])).rows;
+  const players=(await c.query(`SELECT p.id,p.name,p.cash,p.secret_used,
+    COALESCE(SUM(po.quantity*gs.price),0)::bigint stock_value,
+    (p.cash+COALESCE(SUM(po.quantity*gs.price),0))::bigint total_asset,
+    COALESCE(SUM(po.quantity),0)::int total_shares
+    FROM players p
+    LEFT JOIN portfolios po ON po.player_id=p.id
+    LEFT JOIN game_stocks gs ON gs.stock_id=po.stock_id AND gs.game_id=p.game_id
+    WHERE p.game_id=$1 GROUP BY p.id ORDER BY total_asset DESC,p.created_at`,[gameId])).rows;
   const me=a.type==="player"?(await c.query("SELECT id,name,cash,secret_used FROM players WHERE id=$1",[a.player.id])).rows[0]:null;
   const stocks=(await c.query("SELECT s.id,s.name,gs.price,gs.change_amount FROM stocks s JOIN game_stocks gs ON gs.stock_id=s.id WHERE gs.game_id=$1 ORDER BY s.id",[gameId])).rows;
+  const volumeRows=(await c.query(`SELECT stock_id,
+    COALESCE(SUM(quantity) FILTER(WHERE side='buy'),0)::int buy_volume,
+    COALESCE(SUM(quantity) FILTER(WHERE side='sell'),0)::int sell_volume
+    FROM trades WHERE game_id=$1 AND round_no=$2 GROUP BY stock_id`,[gameId,g.current_round])).rows;
+  const volumeByStock=new Map(volumeRows.map(row=>[Number(row.stock_id),row]));
+  const heldRows=(await c.query(`SELECT po.stock_id,COALESCE(SUM(po.quantity),0)::int total_held
+    FROM portfolios po JOIN players p ON p.id=po.player_id
+    WHERE p.game_id=$1 GROUP BY po.stock_id`,[gameId])).rows;
+  const heldByStock=new Map(heldRows.map(row=>[Number(row.stock_id),Number(row.total_held)]));
   const out=[];
-  for(const s of stocks){
-   const secret=await activeSecret(c,gameId,s.id,g.current_round);
-   const snap=(await c.query("SELECT buy_volume,sell_volume,total_held FROM stock_history WHERE game_id=$1 AND round_no=$2 AND stock_id=$3",[gameId,g.current_round,s.id])).rows[0] || {buy_volume:0,sell_volume:0,total_held:0};
+  for(const stock of stocks){
+   const secret=await activeSecret(c,gameId,stock.id,g.current_round);
+   const volume=volumeByStock.get(Number(stock.id))||{buy_volume:0,sell_volume:0};
    const hide=secret&&a.type!=="teacher";
-   out.push({id:s.id,name:s.name,price:hide?null:Number(s.price),change_amount:hide?null:Number(s.change_amount),buy_volume:hide?null:Number(snap.buy_volume),sell_volume:hide?null:Number(snap.sell_volume),total_held:hide?null:Number(snap.total_held)});
+   out.push({id:stock.id,name:stock.name,price:hide?null:Number(stock.price),change_amount:hide?null:Number(stock.change_amount),
+    buy_volume:hide?null:Number(volume.buy_volume),sell_volume:hide?null:Number(volume.sell_volume),
+    total_held:hide?null:(heldByStock.get(Number(stock.id))||0),secret_active:a.type==="teacher"?secret:undefined});
   }
   let portfolio=[];
   if(me) portfolio=(await c.query(`SELECT s.name,p.quantity,gs.price FROM portfolios p
@@ -55,10 +79,20 @@ export async function handler(e){
     WHERE p.player_id=$1 ORDER BY s.id`,[me.id,gameId])).rows;
   const myValue=me?portfolio.reduce((n,p)=>n+Number(p.quantity)*Number(p.price),0):0;
   const hidden=a.type==="player" && (await c.query("SELECT 1 FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2 LIMIT 1",[gameId,g.current_round])).rowCount>0;
-  const rankPlayers=players.map(p=>({...p,total_asset:hidden&&a.type!=="teacher"?null:p.total_asset}));
+  const rankPlayers=players.map((p,index)=>({id:p.id,name:p.name,total_asset:hidden&&a.type!=="teacher"?null:Number(p.total_asset),rank:index+1}));
   const rules=rulesFor(g.current_round,g.total_rounds);
   const gameView={...g,seconds_remaining:secondsRemaining};
-  if(a.type==="teacher")return json(200,{game:gameView,players:rankPlayers,stocks:out,rules});
+  if(a.type==="teacher"){
+   const tradeHistory=(await c.query(`SELECT t.id,p.name player_name,s.name stock_name,t.round_no,t.side,t.quantity,t.unit_price,t.created_at
+    FROM trades t JOIN players p ON p.id=t.player_id JOIN stocks s ON s.id=t.stock_id
+    WHERE t.game_id=$1 ORDER BY t.created_at DESC,t.id DESC LIMIT 100`,[gameId])).rows;
+   const secretHistory=(await c.query(`SELECT p.name player_name,s.name stock_name,se.used_round,se.starts_round,se.ends_round,
+    (se.starts_round<=$2 AND se.ends_round>=$2) active
+    FROM secrets se JOIN players p ON p.id=se.player_id JOIN stocks s ON s.id=se.stock_id
+    WHERE se.game_id=$1 ORDER BY se.used_round DESC,se.id DESC`,[gameId,g.current_round])).rows;
+   const playerDetails=players.map(p=>({id:p.id,name:p.name,cash:Number(p.cash),stock_value:Number(p.stock_value),total_asset:Number(p.total_asset),total_shares:Number(p.total_shares),secret_used:p.secret_used}));
+   return json(200,{game:gameView,players:rankPlayers,player_details:playerDetails,stocks:out,trade_history:tradeHistory,secret_history:secretHistory,rules});
+  }
   return json(200,{game:gameView,players:rankPlayers,stocks:out,me:{...me,stock_value:hidden?null:myValue,total_asset:hidden?null:Number(me.cash)+myValue},portfolio:portfolio.map(p=>({...p,price:hidden?null:Number(p.price)})),rules});
- }catch(e){try{await c.query("ROLLBACK");}catch{} return json(500,{error:e.message});}finally{c.release();}
+ }catch(e){if(inTx){try{await c.query("ROLLBACK");}catch{}} return json(500,{error:e.message});}finally{c.release();}
 }
