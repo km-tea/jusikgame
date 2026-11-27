@@ -183,6 +183,21 @@ export default function App() {
     localStorage.setItem("mystery_exchange_teacher_token", selectedGame.teacher_token);
     localStorage.setItem("mystery_exchange_room", selectedGame.room_code);
   };
+  const deleteTeacherGame = async selectedGame => {
+    const label = `${selectedGame.school_name || "게임방"} · ${selectedGame.grade || ""} ${selectedGame.class_name || ""} (${selectedGame.room_code})`;
+    if (!window.confirm(`${label} 게임방을 강제로 종료하고 삭제할까요?\n\n학생 참가 정보, 거래 내역, 주가 기록 등 이 게임방에 속한 모든 데이터가 영구 삭제됩니다. 다른 게임방에는 영향을 주지 않습니다.`)) return;
+    setBusy(true); setMessage("");
+    try {
+      const result = await api("teacher-delete-game", { game_id: selectedGame.id }, teacherSessionToken);
+      setTeacherGames(prev => prev.filter(g => g.id !== selectedGame.id));
+      if (token === selectedGame.teacher_token) {
+        setToken(""); setTeacherToken(""); setState(null); setGame(null); setRoom("");
+        ["mystery_exchange_token","mystery_exchange_teacher_token","mystery_exchange_room"].forEach(k=>localStorage.removeItem(k));
+      }
+      setMessage(result.message || "게임방이 삭제되었습니다.");
+    } catch (e) { setMessage(e.message || "게임방을 삭제하지 못했습니다."); }
+    finally { setBusy(false); }
+  };
 
   if (!token && mode !== "teacher") return <main className="shell">
     <header className="brand"><div className="mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
@@ -203,7 +218,7 @@ export default function App() {
       </article>
     </section>
     {message && <p className="error">{message}</p>}
-    <p className="foot">초기 자산 100,000원 · 상장 기업 7개 · 최저 주가 100원</p>
+    <p className="foot">초기 자산 100,000원 · 상장 기업 10개 · 최저 주가 100원</p>
   </main>;
 
   if (mode === "teacher") return <main className="shell">
@@ -211,7 +226,7 @@ export default function App() {
     {!teacherSessionToken && <section className="panel"><h2>교사 계정 인증</h2><p className="muted">공용 교사 인증 번호와 개인 교사 계정으로 다시 인증해 주세요. 각 계정에는 본인이 만든 게임방만 표시됩니다.</p><div className="teacher-auth-switch"><button type="button" className={teacherAuthMode==="login"?"active":"ghost"} onClick={()=>setTeacherAuthMode("login")}>기존 교사 로그인</button><button type="button" className={teacherAuthMode==="register"?"active":"ghost"} onClick={()=>setTeacherAuthMode("register")}>처음 계정 만들기</button></div><label>교사 공용 인증 번호</label><input type="password" value={pin} onChange={e=>setPin(e.target.value)} placeholder="교사 공용 PIN"/><label>개인 교사 계정 아이디</label><input value={teacherUsername} onChange={e=>setTeacherUsername(e.target.value)} placeholder="교사 계정 아이디"/>{teacherAuthMode==="register"&&<><label>교사 표시 이름</label><input value={teacherDisplayName} onChange={e=>setTeacherDisplayName(e.target.value)} placeholder="교사 이름"/></>}<label>개인 비밀번호</label><input type="password" value={teacherPassword} onChange={e=>setTeacherPassword(e.target.value)} placeholder="10자 이상"/><button className="gold" disabled={busy||!pin||!teacherUsername.trim()||teacherPassword.length<10} onClick={teacherLogin}>{teacherAuthMode==="register"?"교사 개인 계정 만들기":"내 게임방 관리실 입장"}</button></section>}
     <section className="panel teacher-game-list-panel">
       <div className="section-title"><h2>내 게임방</h2><small>{teacherGames.length}개 학급</small></div>
-      <div className="teacher-game-list">{teacherGames.map(g=><button type="button" key={g.id} className={`teacher-game-card ${token===g.teacher_token?"active":""}`} onClick={()=>selectTeacherGame(g)}><span><b>{g.school_name || "기존 게임"} · {g.grade || ""} {g.class_name || ""}</b><small>{g.room_code} · {g.current_round}/{g.total_rounds}라운드</small></span><em>{({waiting:"대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소"})[g.status] || g.status}</em></button>)}{!teacherGames.length&&<p className="muted">아직 생성한 게임방이 없습니다. 아래에서 첫 게임방을 만들어 주세요.</p>}</div>
+      <div className="teacher-game-list">{teacherGames.map(g=><div className="teacher-game-entry" key={g.id}><button type="button" className={`teacher-game-card ${token===g.teacher_token?"active":""}`} onClick={()=>selectTeacherGame(g)}><span><b>{g.school_name || "기존 게임"} · {g.grade || ""} {g.class_name || ""}</b><small>{g.room_code} · {g.current_round}/{g.total_rounds}라운드</small></span><em>{({waiting:"대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소"})[g.status] || g.status}</em></button><button type="button" className="danger teacher-game-delete" disabled={busy} onClick={()=>deleteTeacherGame(g)}>강제 종료·삭제</button></div>)}{!teacherGames.length&&<p className="muted">아직 생성한 게임방이 없습니다. 아래에서 첫 게임방을 만들어 주세요.</p>}</div>
     </section>
     <section className="panel teacher-create-panel">
       <h2>새 학급 게임방 만들기</h2>

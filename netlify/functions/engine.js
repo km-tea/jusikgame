@@ -1,7 +1,9 @@
 import { ALT_DELTAS, validateAltDeltas } from "../../shared/alt-graph.js";
 export { ALT_DELTAS } from "../../shared/alt-graph.js";
 
-export const STOCK_NAMES = ["맛소금융", "무조건설", "방어제철", "알트엔터", "열림보안", "코요테크", "후자전자"];
+export const LEGACY_STOCK_NAMES = ["맛소금융", "무조건설", "방어제철", "알트엔터", "열림보안", "코요테크", "후자전자"];
+export const NEW_STOCK_NAMES = ["새싹에너지", "한결유통", "별빛미디어"];
+export const STOCK_NAMES = [...LEGACY_STOCK_NAMES, ...NEW_STOCK_NAMES];
 if (!validateAltDeltas()) throw new Error("알트엔터 변동 배열은 24라운드 중 상승 3회, 전체 하향이어야 합니다.");
 
 
@@ -32,11 +34,15 @@ export function calculateRound({
   buyVolumes = {},
   secretStockIds = [],
 }) {
-  if (!Array.isArray(stocks) || stocks.length !== STOCK_NAMES.length) {
-    throw new Error("주가 계산에는 7개 종목이 모두 필요합니다.");
+  // 기존에 생성된 7종목 게임은 그대로 진행할 수 있도록 하위 호환을 유지하고,
+  // 신규 게임은 10종목을 사용한다.
+  const hasNewStocks = Array.isArray(stocks) && stocks.length === STOCK_NAMES.length;
+  if (!Array.isArray(stocks) || (stocks.length !== LEGACY_STOCK_NAMES.length && !hasNewStocks)) {
+    throw new Error("주가 계산에는 기존 7개 또는 확장된 10개 종목이 필요합니다.");
   }
+  const activeStockNames = hasNewStocks ? STOCK_NAMES : LEGACY_STOCK_NAMES;
   const byName = Object.fromEntries(stocks.map(s => [s.name, s]));
-  for (const name of STOCK_NAMES) {
+  for (const name of activeStockNames) {
     if (!byName[name]) throw new Error(`종목 데이터가 없습니다: ${name}`);
     if (!Number.isFinite(Number(byName[name].price)) || Number(byName[name].price) < 100) {
       throw new Error(`${name}의 주가 데이터가 올바르지 않습니다.`);
@@ -86,9 +92,10 @@ export function calculateRound({
   const laterDelta = heldLater >= 10 && heldLater <= 30 ? 1500 : -1000;
   apply("후자전자", laterDelta, `보유 총량 ${heldLater}주`);
 
-  // 7) 맛소금융: 나머지 6개 종목의 최저가 제한 적용 후 상승/하락 개수 판정
-  const rising = STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] > oldPrice(name)).length;
-  const falling = STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] < oldPrice(name)).length;
+  // 7) 맛소금융: 기존 7개 시장의 나머지 6개 종목만 판정한다.
+  // 새 종목은 기존 시장 지표를 바꾸지 않아 기존 규칙과 결과가 그대로 유지된다.
+  const rising = LEGACY_STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] > oldPrice(name)).length;
+  const falling = LEGACY_STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] < oldPrice(name)).length;
   let tasteDelta = 0;
   let tasteReason = `상승 ${rising}개·하락 ${falling}개: 변동 없음`;
   if (rising >= 4) {
@@ -100,6 +107,26 @@ export function calculateRound({
   }
   apply("맛소금융", tasteDelta, tasteReason);
 
+  // 신규 3종목은 기존 7종목의 계산이 끝난 뒤 한 번에 계산한다.
+  // 별빛미디어가 맛소금융의 확정 방향을 참조하므로 계산 순서를 고정해
+  // 순환 의존성을 만들지 않는다.
+  if (hasNewStocks) {
+    const defenseRose = prices["방어제철"] > oldPrice("방어제철");
+    const seedEnergyDelta = defenseRose ? 800 : -500;
+    apply("새싹에너지", seedEnergyDelta,
+      defenseRose ? "방어제철 상승: +800원" : "방어제철 상승 아님: -500원");
+
+    const distributionDelta = buys("코요테크") > buys("열림보안") ? 1100 : -600;
+    apply("한결유통", distributionDelta,
+      `매수량 비교: 코요테크 ${buys("코요테크")}주 / 열림보안 ${buys("열림보안")}주`);
+
+    const altRose = prices["알트엔터"] > oldPrice("알트엔터");
+    const mediaRate = altRose ? 0.05 : -0.03;
+    const mediaDelta = Math.round(oldPrice("별빛미디어") * mediaRate);
+    apply("별빛미디어", mediaDelta,
+      altRose ? "알트엔터 상승: +5%" : "알트엔터 상승 아님: -3%");
+  }
+
   return {
     stocks: stocks.map(s => ({
       id: Number(s.id),
@@ -110,7 +137,7 @@ export function calculateRound({
       rawChange: rawChanges[s.name],
       reason: reasons[s.name],
     })),
-    diagnostics: { rising, falling, tasteDelta, defenseRose, secretOnLaterStock: hasSecretOnLaterStock },
+    diagnostics: { rising, falling, tasteDelta, defenseRose, secretOnLaterStock: hasSecretOnLaterStock, hasNewStocks },
   };
 }
 
@@ -208,6 +235,45 @@ export function runEngineTests() {
     equal(r.stocks.find(s=>s.name==="열림보안").changeAmount, -100, "실제 반영 변동액");
     return "200원에서 -1,000원 계산 시 100원으로 제한";
   });
+  check("신규 종목 3개는 10,000원에서 규칙에 따라 첫 변동 적용", () => {
+    const r = calculateRound(fixture());
+    equal(price(r, "새싹에너지"), 9500, "새싹에너지 첫 변동");
+    equal(price(r, "한결유통"), 9400, "한결유통 첫 변동");
+    equal(price(r, "별빛미디어"), 9700, "별빛미디어 첫 변동");
+    equal(r.stocks.length, 10, "종목 수");
+    return "세 종목 모두 초기 주가 10,000원, 첫 라운드 계산도 정상";
+  });
+  check("새싹에너지: 방어제철 상승 여부", () => {
+    const rise = calculateRound(fixture({ previousHoldings: { "방어제철": 1 } }));
+    const fall = calculateRound(fixture({ holdings: { "방어제철": 1 } }));
+    const flat = calculateRound(fixture());
+    equal(price(rise, "새싹에너지"), 10800, "방어제철 상승 시");
+    equal(price(fall, "새싹에너지"), 9500, "방어제철 하락 시");
+    equal(price(flat, "새싹에너지"), 9500, "방어제철 보합 시");
+    return "방어제철 상승 +800원, 그 외 -500원";
+  });
+  check("한결유통: 코요테크와 열림보안 매수량 비교", () => {
+    const more = calculateRound(fixture({ buyVolumes: { "코요테크": 3, "열림보안": 2 } }));
+    const same = calculateRound(fixture({ buyVolumes: { "코요테크": 2, "열림보안": 2 } }));
+    equal(price(more, "한결유통"), 11100, "코요테크 매수량이 많을 때");
+    equal(price(same, "한결유통"), 9400, "매수량이 같을 때");
+    return "코요테크 매수량이 많으면 +1,100원, 그 외 -600원";
+  });
+  check("별빛미디어: 알트엔터 상승 여부에 따른 비율 변동", () => {
+    const rise = calculateRound(fixture({ roundNo: 3, altDeltas: ALT_DELTAS.map((v,i)=>i===2?500:v) }));
+    const noRise = calculateRound(fixture({ roundNo: 1 }));
+    equal(price(rise, "별빛미디어"), 10500, "알트엔터 상승 시");
+    equal(price(noRise, "별빛미디어"), 9700, "알트엔터 상승 아님");
+    return "알트엔터 상승 +5%, 그 외 -3%";
+  });
+  check("기존 7종목 게임의 계산 하위 호환", () => {
+    const oldStocks = fixture().stocks.slice(0, LEGACY_STOCK_NAMES.length);
+    const r = calculateRound({ stocks: oldStocks, roundNo: 1 });
+    equal(r.stocks.length, 7, "기존 종목 수");
+    equal(price(r, "맛소금융"), 9000, "기존 맛소금융 규칙");
+    return "업데이트 전에 생성된 7종목 게임도 기존 규칙 그대로 계산";
+  });
+
   check("동일한 입력은 항상 동일한 결과", () => {
     const input = fixture({ roundNo: 8, holdings: { "후자전자": 10 }, buyVolumes: { "코요테크": 4 } });
     const a = JSON.stringify(calculateRound(input)); const b = JSON.stringify(calculateRound(input));

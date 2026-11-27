@@ -75,6 +75,9 @@
 .teacher-game-card small{font-size:11px;color:#93a2b6}
 .teacher-game-card em{font-style:normal;font-size:11px;color:#e7b858;white-space:nowrap}
 .teacher-game-card.active{border-color:#d9a441;background:#26364b}
+.teacher-game-entry{display:flex;flex-direction:column;gap:6px;min-width:0}
+.teacher-game-entry .teacher-game-card{width:100%;cursor:pointer}
+.teacher-game-delete{width:100%;padding:8px 10px;font-size:11px}
 .teacher-create-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
 .teacher-create-grid label{display:block;color:#aeb9ca;font-size:12px;margin:14px 0 7px}
 .teacher-create-panel>button{width:100%;margin-top:18px}

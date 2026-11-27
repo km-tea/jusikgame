@@ -1,25 +1,5 @@
 import {db,json,tokenOf,auth,finishRound} from "./_shared.js";
-const rulesFor=(round,total)=>{
- const items={
- "맛소금융":[[20,"4개 이상의"],[5,"주식이"],[15,"상승할"],[5,"경우"],[0,"다음 라운드 +20%,"],[20,"4개 이상의"],[5,"주식이"],[15,"하락할 경우"],[0,"다음"],[10,"라운드 -10%"]],
- "무조건설":[[20,"방어제철의"],[0,"가격이"],[10,"올랐으면 +10%,"],[5,"그렇지 않으면"],[15,"-10%"]],
- "방어제철":[[20,"방어제철의"],[5,"보유 총량이"],[15,"증가한 만큼"],[10,"1주당"],[0,"-200원,"],[15,"감소한 만큼"],[0,"1주당 +200원"]],
- "알트엔터":[[5,"알트엔터의"],[10,"주가 변동"],[15,"그래프는"],[20,"미스터리 거래소 로고"],[15,"와 일치"],[0,"한다"]],
- "열림보안":[[15,"후자전자에"],[20,"시크릿이 걸려"],[0,"있으면"],[5,"+13%,"],[0,"그렇지"],[5,"않으면"],[10,"-1000원"]],
- "코요테크":[[5,"코요테크의"],[15,"매수량이"],[20,"후자전자의"],[0,"매수량"],[15,"보다"],[0,"많을 경우"],[10,"+1400원,"],[5,"그렇지 않으면"],[10,"-700원"]],
- "후자전자":[[10,"후자전자의"],[15,"보유 총량이"],[20,"10주"],[5,"이상"],[20,"30주"],[5,"이하이면"],[0,"+1500원,"],[5,"그렇지 않으면"],[15,"-1000원"]]
- };
- const pub=total===24?[5,10,15,20]:[3,6,9,12];
- const nextStage=pub.find(n=>n>round);
- return Object.entries(items).map(([stock_name,parts])=>({stock_name,display:parts.map(([rawAt,word])=>{
-  if(rawAt===0)return word;
-  const at=total===24?rawAt:Math.max(1,Math.round(rawAt*.6));
-  if(at<=round)return word;
-  const dots="●".repeat(Math.max(2,[...word.replace(/\s/g,"")].length));
-  if(at===nextStage)return `[[NEXT:${dots}]]`;
-  return dots;
- }).join(" ")}));
-};
+import { rulesFor } from "../../shared/rule-disclosure.js";
 export async function handler(e){
  const c=await db().connect();
  let inTx=false;
@@ -95,7 +75,7 @@ export async function handler(e){
   const myValue=me?portfolio.reduce((n,p)=>n+Number(p.quantity)*Number(p.price),0):0;
   const hidden=a.type==="player" && (await c.query("SELECT 1 FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2 LIMIT 1",[gameId,g.current_round])).rowCount>0;
   const rankPlayers=players.map((p,index)=>({id:p.id,name:p.name,total_asset:hidden&&a.type!=="teacher"?null:Number(p.total_asset),rank:index+1}));
-  const rules=rulesFor(g.current_round,g.total_rounds);
+  const rules=rulesFor(g.current_round,g.total_rounds).filter(rule=>stocks.some(stock=>stock.name===rule.stock_name));
   const gameView={...g,seconds_remaining:secondsRemaining,server_time:Date.now()};
   if(a.type==="teacher"){
    const tradeHistory=(await c.query(`SELECT t.id,p.name player_name,s.name stock_name,t.round_no,t.side,t.quantity,t.unit_price,t.created_at

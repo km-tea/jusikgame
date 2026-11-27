@@ -47,7 +47,10 @@ export async function stockRules(rounds) {
     "알트엔터":[[5,"알트엔터의"],[10,"주가 변동"],[15,"그래프는"],[20,"미스터리 거래소 로고"],[15,"와 일치한다"]],
     "열림보안":[[15,"후자전자에"],[20,"시크릿이 걸려"],[5,"있으면 +13%"],[5,"그렇지 않으면"],[10,"-1000원"]],
     "코요테크":[[5,"코요테크의"],[15,"매수량이"],[20,"후자전자의"],[15,"매수량보다"],[10,"많을 경우 +1400원"],[5,"그렇지 않으면"],[10,"-700원"]],
-    "후자전자":[[10,"후자전자의"],[15,"보유 총량이"],[20,"10주"],[5,"이상"],[20,"30주"],[5,"이하이면 +1500원"],[5,"그렇지 않으면"],[15,"-1000원"]]
+    "후자전자":[[10,"후자전자의"],[15,"보유 총량이"],[20,"10주"],[5,"이상"],[20,"30주"],[5,"이하이면 +1500원"],[5,"그렇지 않으면"],[15,"-1000원"]],
+    "새싹에너지":[[15,"방어제철의"],[0,"주가가"],[5,"상승하면"],[10,"+800원,"],[5,"그렇지 않으면"],[10,"-500원"]],
+    "한결유통":[[15,"코요테크의 매수량이"],[10,"열림보안의 매수량보다"],[0,"많으면"],[5,"+1,100원,"],[0,"그렇지 않으면"],[5,"-600원"]],
+    "별빛미디어":[[15,"알트엔터의"],[0,"주가가"],[5,"상승하면"],[10,"+5%,"],[0,"그렇지 않으면"],[10,"-3%"]]
   };
   const stage = rounds===24 ? [5,10,15,20] : [3,6,9,12];
   return Object.entries(open).map(([stock_name,parts])=>({
@@ -96,16 +99,33 @@ export async function finishRound(client, game) {
     secretStockIds,
   });
   const calculated = new Map(engine.stocks.map(s=>[s.id,s]));
-  for (const s of ss) {
-    const result = calculated.get(Number(s.id));
-    const price = result.price;
-    await client.query("UPDATE game_stocks SET previous_price=$1,price=$2,change_amount=$3 WHERE game_id=$4 AND stock_id=$5",[s.price,price,result.changeAmount,game.id,s.id]);
-    const v = getVol(s.name);
-    await client.query(`INSERT INTO stock_history(game_id,round_no,stock_id,price,change_amount,buy_volume,sell_volume,total_held)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-      ON CONFLICT(game_id,round_no,stock_id) DO UPDATE SET price=EXCLUDED.price,change_amount=EXCLUDED.change_amount,buy_volume=EXCLUDED.buy_volume,sell_volume=EXCLUDED.sell_volume,total_held=EXCLUDED.total_held`,
-      [game.id,snapshotRound,s.id,price,result.changeAmount,v.buys,v.sells,getHeld(s.name)]);
-  }
+  // 종목 수가 늘어나도 종목별 DB 왕복이 늘지 않도록 가격 갱신과 이력 저장을
+  // 각각 한 번의 일괄 쿼리로 처리한다.
+  const updateParams=[game.id];
+  const updateValues=ss.map((stock,index)=>{
+    const result=calculated.get(Number(stock.id));
+    const base=updateParams.length+1;
+    updateParams.push(Number(stock.id),Number(stock.price),Number(result.price),Number(result.changeAmount));
+    return `($${base}::int,$${base+1}::bigint,$${base+2}::bigint,$${base+3}::bigint)`;
+  });
+  await client.query(`UPDATE game_stocks AS gs
+    SET previous_price=v.previous_price,price=v.price,change_amount=v.change_amount
+    FROM (VALUES ${updateValues.join(",")}) AS v(stock_id,previous_price,price,change_amount)
+    WHERE gs.game_id=$1 AND gs.stock_id=v.stock_id`,updateParams);
+
+  const historyParams=[];
+  const historyValues=ss.map(stock=>{
+    const result=calculated.get(Number(stock.id));
+    const volumeForStock=getVol(stock.name);
+    const base=historyParams.length+1;
+    historyParams.push(game.id,snapshotRound,Number(stock.id),Number(result.price),Number(result.changeAmount),Number(volumeForStock.buys),Number(volumeForStock.sells),Number(getHeld(stock.name)));
+    return `(${Array.from({length:8},(_,i)=>`$${base+i}`).join(",")})`;
+  });
+  await client.query(`INSERT INTO stock_history(game_id,round_no,stock_id,price,change_amount,buy_volume,sell_volume,total_held)
+    VALUES ${historyValues.join(",")}
+    ON CONFLICT(game_id,round_no,stock_id) DO UPDATE SET
+      price=EXCLUDED.price,change_amount=EXCLUDED.change_amount,buy_volume=EXCLUDED.buy_volume,
+      sell_volume=EXCLUDED.sell_volume,total_held=EXCLUDED.total_held`,historyParams);
   // 학생마다 별도 평가액 조회/기록을 반복하지 않고 한 번의 집계 쿼리로
   // 전체 자산과 순위를 계산해 라운드 종료 시 데이터베이스 왕복을 줄인다.
   await client.query(`WITH totals AS (

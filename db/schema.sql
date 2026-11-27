@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS asset_history (
 );
 
 INSERT INTO stocks(name) VALUES
- ('맛소금융'),('무조건설'),('방어제철'),('알트엔터'),('열림보안'),('코요테크'),('후자전자')
+ ('맛소금융'),('무조건설'),('방어제철'),('알트엔터'),('열림보안'),('코요테크'),('후자전자'),
+ ('새싹에너지'),('한결유통'),('별빛미디어')
 ON CONFLICT(name) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_games_teacher_session_created ON games(teacher_session_id, created_at DESC);

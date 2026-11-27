@@ -16,11 +16,12 @@ export async function handler(event) {
     const code=roomCode(), token=makeToken();
     const r=await client.query(`INSERT INTO games(room_code,teacher_token,total_rounds,round_minutes,teacher_session_id,teacher_id,school_name,grade,class_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[code,token,rounds,round_minutes,session.token,session.teacher_id,school,gradeValue,classValue]);
     const gameId=r.rows[0].id;
-    const names=["맛소금융","무조건설","방어제철","알트엔터","열림보안","코요테크","후자전자"];
-    await client.query(`INSERT INTO game_stocks(game_id,stock_id,price,previous_price,change_amount,alt_deltas)
+    const names=["맛소금융","무조건설","방어제철","알트엔터","열림보안","코요테크","후자전자","새싹에너지","한결유통","별빛미디어"];
+    const createdStocks=await client.query(`INSERT INTO game_stocks(game_id,stock_id,price,previous_price,change_amount,alt_deltas)
       SELECT $1,id,10000,10000,0,
       CASE WHEN name='알트엔터' THEN $3::jsonb ELSE '[]'::jsonb END
-      FROM stocks WHERE name=ANY($2)`,[gameId,names,JSON.stringify(ALT_DELTAS)]);
+      FROM stocks WHERE name=ANY($2) RETURNING stock_id`,[gameId,names,JSON.stringify(ALT_DELTAS)]);
+    if(createdStocks.rowCount!==10) throw new Error("신규 종목 3개가 데이터베이스에 등록되지 않았습니다. 주식 추가 SQL을 먼저 실행해 주세요.");
     await client.query("INSERT INTO rounds(game_id,round_no,status) VALUES($1,1,'pending')",[gameId]);
     await client.query("COMMIT");
     return json(200,{room_code:code,teacher_token:token,school_name:school,grade,class_name:classValue});
