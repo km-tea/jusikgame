@@ -4,7 +4,9 @@ export async function handler(event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST 요청만 허용됩니다." });
   const { room_code, player_name } = bodyOf(event);
   const roomCode = String(room_code || "").trim().toUpperCase();
-  const playerName = String(player_name || "").trim();
+  // 앞뒤 공백을 제거하고 연속된 공백을 하나로 통일해 재접속 시
+  // 이름 입력의 사소한 공백 차이 때문에 신규 참가자가 생기지 않도록 한다.
+  const playerName = String(player_name || "").trim().replace(/\s+/g, " ");
   if (!roomCode || !playerName || playerName.length > 24) {
     return json(400, { error: "게임방 코드와 이름을 확인해 주세요." });
   }
@@ -24,7 +26,10 @@ export async function handler(event) {
 
     // 같은 게임방·닉네임이면 신규 참가자를 만들지 않고 기존 참가자의 인증 토큰을 복구한다.
     const existing = await c.query(
-      "SELECT token FROM players WHERE game_id=$1 AND lower(trim(name))=lower($2) LIMIT 1",
+      `SELECT token FROM players
+       WHERE game_id=$1
+         AND lower(regexp_replace(btrim(name), '[[:space:]]+', ' ', 'g'))=lower($2)
+       ORDER BY created_at ASC LIMIT 1`,
       [game.id, playerName]
     );
     if (existing.rowCount) {

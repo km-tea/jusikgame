@@ -59,6 +59,16 @@ export async function handler(e){
     COALESCE(SUM(quantity) FILTER(WHERE side='buy'),0)::int buy_volume,
     COALESCE(SUM(quantity) FILTER(WHERE side='sell'),0)::int sell_volume
     FROM trades WHERE game_id=$1 AND round_no=$2 GROUP BY stock_id`,[gameId,g.current_round])).rows;
+  // 라운드별 확정 주가 기록. 1라운드 시작 가격(10,000원)부터
+  // 각 라운드 종료 후 확정된 가격을 순서대로 제공한다.
+  const historyRows=(await c.query(`SELECT stock_id,round_no,price,change_amount
+    FROM stock_history WHERE game_id=$1 ORDER BY stock_id,round_no`,[gameId])).rows;
+  const historyByStock=new Map();
+  for(const row of historyRows){
+    const id=Number(row.stock_id);
+    if(!historyByStock.has(id)) historyByStock.set(id,[]);
+    historyByStock.get(id).push({round:Number(row.round_no),price:Number(row.price),change_amount:Number(row.change_amount)});
+  }
   const volumeByStock=new Map(volumeRows.map(row=>[Number(row.stock_id),row]));
   const heldRows=(await c.query(`SELECT po.stock_id,COALESCE(SUM(po.quantity),0)::int total_held
     FROM portfolios po JOIN players p ON p.id=po.player_id
@@ -71,7 +81,10 @@ export async function handler(e){
    const hide=secret&&a.type!=="teacher";
    out.push({id:stock.id,name:stock.name,price:hide?null:Number(stock.price),change_amount:hide?null:Number(stock.change_amount),
     buy_volume:hide?null:Number(volume.buy_volume),sell_volume:hide?null:Number(volume.sell_volume),
-    total_held:hide?null:(heldByStock.get(Number(stock.id))||0),secret_active:a.type==="teacher"?secret:undefined});
+    total_held:hide?null:(heldByStock.get(Number(stock.id))||0),
+    // 시크릿 적용 중인 종목은 학생에게 과거 가격 그래프도 공개하지 않는다.
+    history:hide?null:(historyByStock.get(Number(stock.id))||[]),
+    secret_active:a.type==="teacher"?secret:undefined});
   }
   let portfolio=[];
   if(me) portfolio=(await c.query(`SELECT s.name,p.quantity,gs.price FROM portfolios p

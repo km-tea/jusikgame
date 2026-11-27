@@ -31,6 +31,36 @@ function AltTrendLogo() {
   </svg>;
 }
 
+function StockPriceChart({ stock }) {
+  const rows = Array.isArray(stock?.history) ? stock.history : [];
+  if (stock?.history === null) return <div className="stock-chart-hidden">시크릿이 적용된 종목입니다. 주가 그래프를 확인할 수 없습니다.</div>;
+  if (!rows.length) return <div className="stock-chart-empty">게임 시작 후 라운드가 진행되면 주가 그래프가 표시됩니다.</div>;
+  const values = rows.map(row => Number(row.price));
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+  const left = 42, right = 510, top = 18, bottom = 150;
+  const x = i => rows.length === 1 ? (left + right) / 2 : left + i * (right - left) / (rows.length - 1);
+  const y = value => bottom - ((value - min) / span) * (bottom - top);
+  const points = rows.map((row, i) => `${x(i)},${y(Number(row.price))}`).join(" ");
+  const last = rows[rows.length - 1];
+  const first = rows[0];
+  const delta = Number(last.price) - Number(first.price);
+  const format = n => `${Math.round(n).toLocaleString("ko-KR")}원`;
+  const ticks = [max, (max + min) / 2, min];
+  return <div className="stock-chart-wrap">
+    <div className="stock-chart-summary"><span>시작 {format(first.price)}</span><b className={delta >= 0 ? "up" : "down"}>{delta > 0 ? "+" : ""}{format(delta)}</b><span>현재 {format(last.price)}</span></div>
+    <svg className="stock-price-chart" viewBox="0 0 540 190" role="img" aria-label={`${stock.name} 라운드별 주가 그래프`}>
+      {ticks.map((v, i) => <g key={i}><line x1={left} x2={right} y1={y(v)} y2={y(v)} className="chart-gridline"/><text x="35" y={y(v)+4} textAnchor="end" className="chart-axis-label">{Math.round(v).toLocaleString("ko-KR")}</text></g>)}
+      <polyline points={points} className="chart-line" />
+      {rows.map((row, i) => <circle key={row.round} cx={x(i)} cy={y(Number(row.price))} r={rows.length > 18 ? 2.5 : 4} className="chart-point"><title>{row.round}라운드 · {format(row.price)}{row.change_amount ? ` (${row.change_amount > 0 ? "+" : ""}${format(row.change_amount)})` : ""}</title></circle>)}
+      <text x={left} y="178" className="chart-axis-label">1R</text><text x={right} y="178" textAnchor="end" className="chart-axis-label">{last.round}R</text>
+    </svg>
+    <div className="stock-chart-caption">라운드가 끝날 때 확정된 주가를 연결한 그래프입니다.</div>
+    <div className="stock-chart-history">{rows.map(row=><span key={row.round}><small>{row.round}R</small><b>{format(row.price)}</b><em className={Number(row.change_amount)>=0?"up":"down"}>{row.round===1?"시작":`${Number(row.change_amount)>0?"+":""}${format(row.change_amount)}`}</em></span>)}</div>
+  </div>;
+}
+
 export default function App() {
   const [mode, setMode] = useState(() => localStorage.getItem("mystery_exchange_role") || "home");
   const [tab, setTab] = useState("market");
@@ -167,7 +197,7 @@ export default function App() {
           <div className="student-preview-heading"><div><span className="eyebrow">STUDENT VIEW</span><h3>{student.name}의 거래 화면</h3></div><span className="preview-status">{state?.game?.status==="running"?"거래 가능":state?.game?.status==="paused"?"일시 정지":state?.game?.status==="waiting"?"시작 대기":"거래 종료"}</span></div>
           <div className="hero-stats"><div><small>보유 현금</small><b>{won(student.cash)}</b></div><div><small>주식 평가액</small><b>{hidden?"비공개":won(student.stock_value)}</b></div><div><small>시크릿 사용</small><b>{student.secret_used?"사용 완료":"미사용"}</b></div></div>
           <div className="preview-columns"><section><h3>상장 기업</h3><div className="stock-list">{(state?.stocks||[]).map(stock=>{const h=holdings.get(Number(stock.id));return <button type="button" className={`stock-row preview-stock ${String(teacherPreviewStock)===String(stock.id)?"chosen":""}`} key={stock.id} onClick={()=>setTeacherPreviewStock(String(stock.id))}><span className="stock-name"><b>{stock.name}</b><small>{stock.secret_active?"시크릿 적용 중":`보유 ${h?.quantity||0}주 · 매수 ${stock.buy_volume} / 매도 ${stock.sell_volume}`}</small></span><span className="stock-price"><b>{stock.secret_active?"비공개":won(stock.price)}</b><small>{stock.secret_active?"":`${Number(stock.change_amount)>=0?"+":""}${won(stock.change_amount)}`}</small></span></button>})}</div>
-          {previewStock&&<div className="preview-trade-detail"><h4>{previewStock.name} 거래 화면</h4><div className="price-big">{previewStock.secret_active?"시크릿 적용 중":won(previewStock.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{previewStock.secret_active?"비공개":`${previewStock.buy_volume}주`}</b></div><div><small>라운드 매도량</small><b>{previewStock.secret_active?"비공개":`${previewStock.sell_volume}주`}</b></div><div><small>학생 보유량</small><b>{holdings.get(Number(previewStock.id))?.quantity||0}주</b></div></div><label>거래 수량 미리보기</label><input type="number" value="1" disabled/><div className="actions"><button disabled>매수</button><button className="danger" disabled>매도</button><button className="gold" disabled>시크릿 사용</button></div><small className="muted">읽기 전용 미리보기이며 실제 주문은 실행되지 않습니다.</small></div>}
+          {previewStock&&<div className="preview-trade-detail"><h4>{previewStock.name} 거래 화면</h4><div className="price-big">{previewStock.secret_active?"시크릿 적용 중":won(previewStock.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{previewStock.secret_active?"비공개":`${previewStock.buy_volume}주`}</b></div><div><small>라운드 매도량</small><b>{previewStock.secret_active?"비공개":`${previewStock.sell_volume}주`}</b></div><div><small>학생 보유량</small><b>{holdings.get(Number(previewStock.id))?.quantity||0}주</b></div></div><div className="stock-chart-panel"><h4>라운드별 주가 변화</h4><StockPriceChart stock={previewStock}/></div><label>거래 수량 미리보기</label><input type="number" value="1" disabled/><div className="actions"><button disabled>매수</button><button className="danger" disabled>매도</button><button className="gold" disabled>시크릿 사용</button></div><small className="muted">읽기 전용 미리보기이며 실제 주문은 실행되지 않습니다.</small></div>}
           </section>
           <section><h3>내 주식 보유 현황</h3><div className="preview-holdings">{(student.portfolio||[]).filter(p=>p.quantity>0).map(p=><div className="holding" key={p.stock_id}><span>{p.name}</span><b>{p.quantity}주</b><span>{hidden?"비공개":won(p.quantity*p.price)}</span></div>)}{!(student.portfolio||[]).some(p=>p.quantity>0)&&<p className="muted">보유 중인 주식이 없습니다.</p>}</div></section></div>
           <p className="muted preview-foot">이 화면은 선택한 학생의 현재 거래 화면을 읽기 전용으로 보여줍니다. 학생이 거래하면 자동으로 최신 정보가 반영됩니다.</p>
@@ -181,7 +211,7 @@ export default function App() {
   const stocks = state?.stocks || [];
   const chosen = stocks.find(s=>s.id===selected);
   return <main className="shell">
-    <header className="top"><div><div className="eyebrow">MYSTERY EXCHANGE · {state?.game?.room_code}</div><h1>미스터리 거래소</h1></div><div className="round-pill">ROUND {state?.game?.current_round || 0} / {state?.game?.total_rounds}<br/><span className="timer">{clock(state?.game?.seconds_remaining)}</span></div></header>
+    <header className="top student-top"><div className="student-top-brand"><div className="student-top-mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY EXCHANGE · {state?.game?.room_code}</div><h1>미스터리 거래소</h1></div></div><div className="round-pill">ROUND {state?.game?.current_round || 0} / {state?.game?.total_rounds}<br/><span className="timer">{clock(state?.game?.seconds_remaining)}</span></div></header>
     <section className="hero-stats">
       <div><small>게임 상태</small><b>{state?.game?.status==="running"?"거래 진행 중":state?.game?.status==="finished"?"게임 종료":state?.game?.status==="cancelled"?"게임 취소":state?.game?.status==="waiting"?"시작 대기":"일시 정지"}</b></div>
       <div><small>내 보유 현금</small><b>{won(me?.cash)}</b></div>
@@ -195,6 +225,7 @@ export default function App() {
     {tab==="portfolio" && <section className="panel"><h2>내 주식 보유 현황</h2><div className="stats"><div><small>보유 현금</small><b>{won(me?.cash)}</b></div><div><small>주식 평가액</small><b>{me?.stock_value==null?"비공개":won(me.stock_value)}</b></div><div><small>총자산</small><b>{me?.total_asset==null?"비공개":won(me.total_asset)}</b></div></div>{(state?.portfolio||[]).map(p=><div className="holding"><span>{p.name}</span><b>{p.quantity}주</b><span>{p.price==null?"비공개":won(p.quantity*p.price)}</span></div>)}</section>}
     {tab==="rules" && <section className="panel"><h2>규칙 추리 노트</h2><p className="muted">공개된 단어와 다음 공개 힌트를 확인하세요. 가려진 부분의 길이는 유지됩니다.</p>{(state?.rules||[]).map(r=><div className="rule"><b>{r.stock_name}</b><p>{r.display.split(/(\[\[NEXT:.*?\]\])/g).map((part,i)=>part.startsWith("[[NEXT:")?<strong className="next-clue" key={i}>{part.slice(7,-2)}</strong>:part)}</p></div>)}</section>}
     {selected && chosen && <div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="trade-modal" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setSelected(null)}>×</button><div className="eyebrow">STOCK DETAIL</div><h2>{chosen.name}</h2><div className="price-big">{chosen.price==null?"시크릿 적용 중":won(chosen.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{chosen.buy_volume==null?"비공개":chosen.buy_volume+"주"}</b></div><div><small>라운드 매도량</small><b>{chosen.sell_volume==null?"비공개":chosen.sell_volume+"주"}</b></div><div><small>전체 보유량</small><b>{chosen.total_held==null?"비공개":chosen.total_held+"주"}</b></div></div>
+      <div className="stock-chart-panel"><h3>라운드별 주가 변화</h3><StockPriceChart stock={chosen}/></div>
       <label>거래 수량 (여러 주를 한 번에 거래할 수 있습니다)</label>
       <div className="quantity-control"><button type="button" className="ghost qty-step" disabled={qty<=1} onClick={()=>setQty(Math.max(1,Number(qty)-1))} aria-label="수량 줄이기">−</button><input type="number" min="1" max="100000" step="1" inputMode="numeric" value={qty} onChange={e=>{const v=e.target.value;setQty(v===""?"":Math.min(100000,Math.max(1,Math.floor(Number(v)||1))));}} onBlur={()=>setQty(Math.max(1,Math.floor(Number(qty)||1)))}/><button type="button" className="ghost qty-step" onClick={()=>setQty(Math.min(100000,Number(qty||1)+1))} aria-label="수량 늘리기">＋</button></div>
       <div className="quantity-presets"><span>빠른 선택</span>{[1,5,10,20].map(n=><button type="button" className="ghost" key={n} onClick={()=>setQty(n)}>{n}주</button>)}<button type="button" className="ghost" onClick={()=>setQty(Math.max(1,chosen.price==null?100000:Math.min(100000,Math.floor(Number(me?.cash||0)/Number(chosen.price)))))}>최대 매수</button><button type="button" className="ghost" onClick={()=>setQty(Math.max(1,Number(state?.portfolio?.find(p=>p.name===chosen.name)?.quantity||0)))}>최대 매도</button></div>
