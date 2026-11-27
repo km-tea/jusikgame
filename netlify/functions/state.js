@@ -90,7 +90,17 @@ export async function handler(e){
     (se.starts_round<=$2 AND se.ends_round>=$2) active
     FROM secrets se JOIN players p ON p.id=se.player_id JOIN stocks s ON s.id=se.stock_id
     WHERE se.game_id=$1 ORDER BY se.used_round DESC,se.id DESC`,[gameId,g.current_round])).rows;
-   const playerDetails=players.map(p=>({id:p.id,name:p.name,cash:Number(p.cash),stock_value:Number(p.stock_value),total_asset:Number(p.total_asset),total_shares:Number(p.total_shares),secret_used:p.secret_used}));
+   const playerPortfolioRows=(await c.query(`SELECT po.player_id,s.id stock_id,s.name,po.quantity,gs.price
+    FROM portfolios po JOIN players pl ON pl.id=po.player_id
+    JOIN stocks s ON s.id=po.stock_id
+    JOIN game_stocks gs ON gs.game_id=pl.game_id AND gs.stock_id=po.stock_id
+    WHERE pl.game_id=$1 ORDER BY po.player_id,s.id`,[gameId])).rows;
+   const portfoliosByPlayer=new Map();
+   for(const row of playerPortfolioRows){
+    if(!portfoliosByPlayer.has(row.player_id))portfoliosByPlayer.set(row.player_id,[]);
+    portfoliosByPlayer.get(row.player_id).push({stock_id:Number(row.stock_id),name:row.name,quantity:Number(row.quantity),price:Number(row.price)});
+   }
+   const playerDetails=players.map(p=>({id:p.id,name:p.name,cash:Number(p.cash),stock_value:Number(p.stock_value),total_asset:Number(p.total_asset),total_shares:Number(p.total_shares),secret_used:p.secret_used,portfolio:portfoliosByPlayer.get(p.id)||[]}));
    return json(200,{game:gameView,players:rankPlayers,player_details:playerDetails,stocks:out,trade_history:tradeHistory,secret_history:secretHistory,rules});
   }
   return json(200,{game:gameView,players:rankPlayers,stocks:out,me:{...me,stock_value:hidden?null:myValue,total_asset:hidden?null:Number(me.cash)+myValue},portfolio:portfolio.map(p=>({...p,price:hidden?null:Number(p.price)})),rules});

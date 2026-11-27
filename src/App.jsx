@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ALT_DELTAS, getAltLogoPoints } from "../shared/alt-graph.js";
 
 const api = async (path, body, token) => {
   // Netlify rewrite(/api/*)를 거치지 않고 Functions 주소를 직접 호출한다.
@@ -19,25 +20,37 @@ const api = async (path, body, token) => {
 };
 const won = n => `${Math.round(Number(n || 0)).toLocaleString("ko-KR")}원`;
 const clock = n => `${Math.floor(Number(n||0)/60).toString().padStart(2,"0")}:${(Number(n||0)%60).toString().padStart(2,"0")}`;
+const ALT_LOGO_POINTS = getAltLogoPoints();
+function AltTrendLogo() {
+  const line = ALT_LOGO_POINTS.map(point => `${point.x},${point.y}`).join(" ");
+  const rises = ALT_LOGO_POINTS.filter(point => point.rising);
+  return <svg className="alt-logo-graph" viewBox="0 0 100 100" role="img" aria-label={`알트엔터 주가 추세 로고. ${ALT_DELTAS.length}라운드 중 3회 상승하고 전체적으로 하락하는 그래프`}>
+    <path d="M5 90 H95" stroke="currentColor" opacity=".22" strokeWidth="1.5" fill="none" />
+    <polyline points={line} fill="none" stroke="#e7b858" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+    {rises.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.4" fill="#73d6a2" stroke="#142235" strokeWidth="1.5" />)}
+  </svg>;
+}
 
 export default function App() {
-  const [mode, setMode] = useState("home");
+  const [mode, setMode] = useState(() => localStorage.getItem("mystery_exchange_role") || "home");
   const [tab, setTab] = useState("market");
-  const [room, setRoom] = useState("");
-  const [name, setName] = useState("");
+  const [room, setRoom] = useState(() => localStorage.getItem("mystery_exchange_room") || "");
+  const [name, setName] = useState(() => localStorage.getItem("mystery_exchange_name") || "");
   const [pin, setPin] = useState("");
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(() => localStorage.getItem("mystery_exchange_token") || "");
   const [game, setGame] = useState(null);
   const [state, setState] = useState(null);
   const [selected, setSelected] = useState(null);
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [teacherToken, setTeacherToken] = useState("");
+  const [teacherToken, setTeacherToken] = useState(() => localStorage.getItem("mystery_exchange_teacher_token") || "");
   const [settings, setSettings] = useState({ rounds: 24, minutes: 5 });
   const [engineTest, setEngineTest] = useState(null);
   const [teacherTab, setTeacherTab] = useState("operations");
   const [testingEngine, setTestingEngine] = useState(false);
+  const [teacherSelectedPlayer, setTeacherSelectedPlayer] = useState("");
+  const [teacherPreviewStock, setTeacherPreviewStock] = useState("");
 
   const refresh = async () => {
     if (!token) return;
@@ -65,15 +78,21 @@ export default function App() {
 
   const join = () => act(async () => {
     const d = await api("join", { room_code: room.trim().toUpperCase(), player_name: name.trim() });
+    localStorage.setItem("mystery_exchange_token", d.token);
+    localStorage.setItem("mystery_exchange_role", "player");
+    localStorage.setItem("mystery_exchange_room", room.trim().toUpperCase());
+    localStorage.setItem("mystery_exchange_name", name.trim());
     setToken(d.token); setMode("player");
+    if (d.reconnected) setMessage("기존 참가자 정보로 재접속했습니다. 이전 자산과 거래 기록을 이어서 이용할 수 있습니다.");
   });
   const create = () => act(async () => {
     const d = await api("create", { pin, rounds: settings.rounds, round_minutes: settings.minutes });
+    localStorage.setItem("mystery_exchange_token", d.teacher_token); localStorage.setItem("mystery_exchange_teacher_token", d.teacher_token); localStorage.setItem("mystery_exchange_role", "teacher"); localStorage.setItem("mystery_exchange_room", d.room_code);
     setTeacherToken(d.teacher_token); setRoom(d.room_code); setToken(d.teacher_token); setMode("teacher");
   });
 
   if (!token) return <main className="shell">
-    <header className="brand"><div className="mark">M</div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
+    <header className="brand"><div className="mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
     <section className="home-grid">
       <article className="panel">
         <h2>게임 참가</h2><label>게임방 코드</label><input value={room} onChange={e=>setRoom(e.target.value)} placeholder="예: A7K9Q2"/>
@@ -92,9 +111,9 @@ export default function App() {
   </main>;
 
   if (mode === "teacher") return <main className="shell">
-    <header className="top"><div><div className="eyebrow">TEACHER CONTROL</div><h1>교사용 관리실</h1></div><button className="ghost" onClick={()=>{setToken("");setMode("home");}}>나가기</button></header>
+    <header className="top"><div><div className="eyebrow">TEACHER CONTROL</div><h1>교사용 관리실</h1></div><button className="ghost" onClick={()=>{["mystery_exchange_token","mystery_exchange_teacher_token","mystery_exchange_role","mystery_exchange_room","mystery_exchange_name"].forEach(k=>localStorage.removeItem(k));setToken("");setTeacherToken("");setMode("home");setState(null);}}>나가기</button></header>
     <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>
-    <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button></nav>
+    <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button></nav>
     {teacherTab==="operations" && <>
     <section className="panel">
       <h2>게임 시작 및 진행</h2>
@@ -130,6 +149,31 @@ export default function App() {
         {(state?.trade_history||[]).length ? <div className="management-table"><div className="management-row trade-head"><b>라운드</b><b>학생</b><b>종목</b><b>거래</b><b>수량</b><b>단가</b></div>{state.trade_history.map(t=><div className="management-row trade-row" key={t.id}><span>{t.round_no}R</span><b>{t.player_name}</b><span>{t.stock_name}</span><span className={t.side==="buy"?"up":"down"}>{t.side==="buy"?"매수":"매도"}</span><span>{t.quantity}주</span><span>{won(t.unit_price)}</span></div>)}</div> : <p className="muted">아직 거래 내역이 없습니다.</p>}
       </section>
     </>}
+    {teacherTab==="student" && <section className="panel student-preview-panel">
+      <h2>학생 거래 화면 미리보기</h2>
+      <p className="muted">학생을 선택하면 해당 학생에게 보이는 종목 가격·거래 현황과 보유 자산을 확인할 수 있습니다. 실제 거래 조작은 학생 기기에서 진행됩니다.</p>
+      <label>확인할 학생</label>
+      <select value={teacherSelectedPlayer} onChange={e=>{setTeacherSelectedPlayer(e.target.value);setTeacherPreviewStock("");}}>
+        <option value="">학생을 선택하세요</option>
+        {(state?.player_details||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      {(()=>{
+        const student=(state?.player_details||[]).find(p=>p.id===teacherSelectedPlayer);
+        if(!student)return <p className="muted">학생을 선택하면 실제 학생 화면과 같은 정보가 표시됩니다.</p>;
+        const holdings=new Map((student.portfolio||[]).map(p=>[Number(p.stock_id),p]));
+        const hidden=(state?.stocks||[]).some(s=>s.secret_active);
+        const previewStock=(state?.stocks||[]).find(s=>String(s.id)===String(teacherPreviewStock));
+        return <div className="student-preview">
+          <div className="student-preview-heading"><div><span className="eyebrow">STUDENT VIEW</span><h3>{student.name}의 거래 화면</h3></div><span className="preview-status">{state?.game?.status==="running"?"거래 가능":state?.game?.status==="paused"?"일시 정지":state?.game?.status==="waiting"?"시작 대기":"거래 종료"}</span></div>
+          <div className="hero-stats"><div><small>보유 현금</small><b>{won(student.cash)}</b></div><div><small>주식 평가액</small><b>{hidden?"비공개":won(student.stock_value)}</b></div><div><small>시크릿 사용</small><b>{student.secret_used?"사용 완료":"미사용"}</b></div></div>
+          <div className="preview-columns"><section><h3>상장 기업</h3><div className="stock-list">{(state?.stocks||[]).map(stock=>{const h=holdings.get(Number(stock.id));return <button type="button" className={`stock-row preview-stock ${String(teacherPreviewStock)===String(stock.id)?"chosen":""}`} key={stock.id} onClick={()=>setTeacherPreviewStock(String(stock.id))}><span className="stock-name"><b>{stock.name}</b><small>{stock.secret_active?"시크릿 적용 중":`보유 ${h?.quantity||0}주 · 매수 ${stock.buy_volume} / 매도 ${stock.sell_volume}`}</small></span><span className="stock-price"><b>{stock.secret_active?"비공개":won(stock.price)}</b><small>{stock.secret_active?"":`${Number(stock.change_amount)>=0?"+":""}${won(stock.change_amount)}`}</small></span></button>})}</div>
+          {previewStock&&<div className="preview-trade-detail"><h4>{previewStock.name} 거래 화면</h4><div className="price-big">{previewStock.secret_active?"시크릿 적용 중":won(previewStock.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{previewStock.secret_active?"비공개":`${previewStock.buy_volume}주`}</b></div><div><small>라운드 매도량</small><b>{previewStock.secret_active?"비공개":`${previewStock.sell_volume}주`}</b></div><div><small>학생 보유량</small><b>{holdings.get(Number(previewStock.id))?.quantity||0}주</b></div></div><label>거래 수량 미리보기</label><input type="number" value="1" disabled/><div className="actions"><button disabled>매수</button><button className="danger" disabled>매도</button><button className="gold" disabled>시크릿 사용</button></div><small className="muted">읽기 전용 미리보기이며 실제 주문은 실행되지 않습니다.</small></div>}
+          </section>
+          <section><h3>내 주식 보유 현황</h3><div className="preview-holdings">{(student.portfolio||[]).filter(p=>p.quantity>0).map(p=><div className="holding" key={p.stock_id}><span>{p.name}</span><b>{p.quantity}주</b><span>{hidden?"비공개":won(p.quantity*p.price)}</span></div>)}{!(student.portfolio||[]).some(p=>p.quantity>0)&&<p className="muted">보유 중인 주식이 없습니다.</p>}</div></section></div>
+          <p className="muted preview-foot">이 화면은 선택한 학생의 현재 거래 화면을 읽기 전용으로 보여줍니다. 학생이 거래하면 자동으로 최신 정보가 반영됩니다.</p>
+        </div>;
+      })()}
+    </section>}
     {message && <p className="error">{message}</p>}
   </main>;
 
@@ -151,9 +195,11 @@ export default function App() {
     {tab==="portfolio" && <section className="panel"><h2>내 주식 보유 현황</h2><div className="stats"><div><small>보유 현금</small><b>{won(me?.cash)}</b></div><div><small>주식 평가액</small><b>{me?.stock_value==null?"비공개":won(me.stock_value)}</b></div><div><small>총자산</small><b>{me?.total_asset==null?"비공개":won(me.total_asset)}</b></div></div>{(state?.portfolio||[]).map(p=><div className="holding"><span>{p.name}</span><b>{p.quantity}주</b><span>{p.price==null?"비공개":won(p.quantity*p.price)}</span></div>)}</section>}
     {tab==="rules" && <section className="panel"><h2>규칙 추리 노트</h2><p className="muted">공개된 단어와 다음 공개 힌트를 확인하세요. 가려진 부분의 길이는 유지됩니다.</p>{(state?.rules||[]).map(r=><div className="rule"><b>{r.stock_name}</b><p>{r.display.split(/(\[\[NEXT:.*?\]\])/g).map((part,i)=>part.startsWith("[[NEXT:")?<strong className="next-clue" key={i}>{part.slice(7,-2)}</strong>:part)}</p></div>)}</section>}
     {selected && chosen && <div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="trade-modal" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setSelected(null)}>×</button><div className="eyebrow">STOCK DETAIL</div><h2>{chosen.name}</h2><div className="price-big">{chosen.price==null?"시크릿 적용 중":won(chosen.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{chosen.buy_volume==null?"비공개":chosen.buy_volume+"주"}</b></div><div><small>라운드 매도량</small><b>{chosen.sell_volume==null?"비공개":chosen.sell_volume+"주"}</b></div><div><small>전체 보유량</small><b>{chosen.total_held==null?"비공개":chosen.total_held+"주"}</b></div></div>
-      <label>거래 수량</label><input type="number" min="1" step="1" value={qty} onChange={e=>setQty(Math.max(1,Number(e.target.value)||1))}/>
-      <div className="estimate">예상 거래 금액: {chosen.price==null?"가격 비공개":won(chosen.price*qty)}</div>
-      <div className="actions"><button disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:qty},token))}>매수</button><button className="danger" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:qty},token))}>매도</button><button className="gold" disabled={busy || state?.game?.status!=="running" || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
+      <label>거래 수량 (여러 주를 한 번에 거래할 수 있습니다)</label>
+      <div className="quantity-control"><button type="button" className="ghost qty-step" disabled={qty<=1} onClick={()=>setQty(Math.max(1,Number(qty)-1))} aria-label="수량 줄이기">−</button><input type="number" min="1" max="100000" step="1" inputMode="numeric" value={qty} onChange={e=>{const v=e.target.value;setQty(v===""?"":Math.min(100000,Math.max(1,Math.floor(Number(v)||1))));}} onBlur={()=>setQty(Math.max(1,Math.floor(Number(qty)||1)))}/><button type="button" className="ghost qty-step" onClick={()=>setQty(Math.min(100000,Number(qty||1)+1))} aria-label="수량 늘리기">＋</button></div>
+      <div className="quantity-presets"><span>빠른 선택</span>{[1,5,10,20].map(n=><button type="button" className="ghost" key={n} onClick={()=>setQty(n)}>{n}주</button>)}<button type="button" className="ghost" onClick={()=>setQty(Math.max(1,chosen.price==null?100000:Math.min(100000,Math.floor(Number(me?.cash||0)/Number(chosen.price)))))}>최대 매수</button><button type="button" className="ghost" onClick={()=>setQty(Math.max(1,Number(state?.portfolio?.find(p=>p.name===chosen.name)?.quantity||0)))}>최대 매도</button></div>
+      <div className="estimate">예상 거래 금액: {chosen.price==null?"가격 비공개":won(chosen.price*Number(qty||1))}</div>
+      <div className="actions"><button disabled={busy || state?.game?.status!=="running" || !Number.isInteger(Number(qty)) || Number(qty)<1 || (chosen.price!=null && Number(qty)*chosen.price>Number(me?.cash||0))} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:Number(qty)},token))}>매수 {Number(qty)||1}주</button><button className="danger" disabled={busy || state?.game?.status!=="running" || !Number.isInteger(Number(qty)) || Number(qty)<1 || Number(qty)>Number(state?.portfolio?.find(p=>p.name===chosen.name)?.quantity||0)} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:Number(qty)},token))}>매도 {Number(qty)||1}주</button><button className="gold" disabled={busy || state?.game?.status!=="running" || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
       <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 같은 라운드의 시크릿 효과는 한 번만 적용됩니다.</small>
     </section></div>}
     {message && <div className="toast">{message}<button onClick={()=>setMessage("")}>확인</button></div>}

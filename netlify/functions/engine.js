@@ -1,5 +1,8 @@
+import { ALT_DELTAS, validateAltDeltas } from "../../shared/alt-graph.js";
+export { ALT_DELTAS } from "../../shared/alt-graph.js";
+
 export const STOCK_NAMES = ["맛소금융", "무조건설", "방어제철", "알트엔터", "열림보안", "코요테크", "후자전자"];
-export const ALT_DELTAS = [-500,-300,700,-600,-400,-500,-300,800,-600,-400,-500,-300,900,-600,-500,-400,-300,-500,-400,-300,-500,-400,-300,-500];
+if (!validateAltDeltas()) throw new Error("알트엔터 변동 배열은 24라운드 중 상승 3회, 전체 하향이어야 합니다.");
 
 
 export function secretWindow(currentRound, totalRounds) {
@@ -177,7 +180,8 @@ export function runEngineTests() {
     equal(r24.stocks.find(s=>s.name==="알트엔터").rawChange, -500, "24라운드 변동");
     equal(deltas.slice(0,15).filter(n=>n>0).length, 3, "15라운드 상승 횟수");
     equal(deltas.filter(n=>n>0).length, 3, "24라운드 상승 횟수");
-    return "15·24라운드 모두 상승 3회인 고정 배열";
+    if (!(deltas.reduce((sum, n) => sum + n, 0) < 0)) throw new Error("전체 누적 변동은 하락이어야 합니다.");
+    return "15·24라운드 모두 상승 정확히 3회, 누적 흐름 하향";
   });
   check("열림보안 시크릿 적용 여부", () => {
     const active = calculateRound(fixture({ secretStockIds: [7] }));
