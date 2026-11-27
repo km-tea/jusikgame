@@ -93,7 +93,7 @@ export default function App() {
 
   if (mode === "teacher") return <main className="shell">
     <header className="top"><div><div className="eyebrow">TEACHER CONTROL</div><h1>교사용 관리실</h1></div><button className="ghost" onClick={()=>{setToken("");setMode("home");}}>나가기</button></header>
-    <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{state?.game?.status || "대기"}</b></div></div></section>
+    <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>
     <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button></nav>
     {teacherTab==="operations" && <>
     <section className="panel">
@@ -104,6 +104,11 @@ export default function App() {
         <button className="ghost" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("pause",{},token))}>일시 정지</button>
         <button className="gold" disabled={busy || state?.game?.status!=="paused"} onClick={()=>act(()=>api("resume",{},token))}>게임 재개</button>
         <button className="danger" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("advance",{},token))}>라운드 강제 종료</button>
+        <button className="danger cancel-game" disabled={busy || !["waiting","running","paused"].includes(state?.game?.status)} onClick={()=>{
+          const status=state?.game?.status;
+          const label=status==="waiting"?"시작 대기 중":status==="paused"?"일시 정지된":"진행 중인";
+          if(window.confirm(`${label} 게임을 취소할까요?\n\n학생은 더 이상 거래할 수 없습니다. 게임 기록과 참가자 정보는 삭제되지 않습니다. 이 작업은 되돌릴 수 없습니다.`)) act(()=>api("cancel",{},token));
+        }}>게임 취소</button>
       </div>
     </section>
     <section className="panel engine-test-panel">
@@ -134,7 +139,7 @@ export default function App() {
   return <main className="shell">
     <header className="top"><div><div className="eyebrow">MYSTERY EXCHANGE · {state?.game?.room_code}</div><h1>미스터리 거래소</h1></div><div className="round-pill">ROUND {state?.game?.current_round || 0} / {state?.game?.total_rounds}<br/><span className="timer">{clock(state?.game?.seconds_remaining)}</span></div></header>
     <section className="hero-stats">
-      <div><small>게임 상태</small><b>{state?.game?.status==="running"?"거래 진행 중":state?.game?.status==="finished"?"게임 종료":state?.game?.status==="waiting"?"시작 대기":"일시 정지"}</b></div>
+      <div><small>게임 상태</small><b>{state?.game?.status==="running"?"거래 진행 중":state?.game?.status==="finished"?"게임 종료":state?.game?.status==="cancelled"?"게임 취소":state?.game?.status==="waiting"?"시작 대기":"일시 정지"}</b></div>
       <div><small>내 보유 현금</small><b>{won(me?.cash)}</b></div>
       <div><small>내 총자산</small><b>{me?.total_asset==null?"비공개":won(me.total_asset)}</b></div>
     </section>
@@ -148,7 +153,7 @@ export default function App() {
     {selected && chosen && <div className="modal-backdrop" onClick={()=>setSelected(null)}><section className="trade-modal" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setSelected(null)}>×</button><div className="eyebrow">STOCK DETAIL</div><h2>{chosen.name}</h2><div className="price-big">{chosen.price==null?"시크릿 적용 중":won(chosen.price)}</div><div className="stats"><div><small>라운드 매수량</small><b>{chosen.buy_volume==null?"비공개":chosen.buy_volume+"주"}</b></div><div><small>라운드 매도량</small><b>{chosen.sell_volume==null?"비공개":chosen.sell_volume+"주"}</b></div><div><small>전체 보유량</small><b>{chosen.total_held==null?"비공개":chosen.total_held+"주"}</b></div></div>
       <label>거래 수량</label><input type="number" min="1" step="1" value={qty} onChange={e=>setQty(Math.max(1,Number(e.target.value)||1))}/>
       <div className="estimate">예상 거래 금액: {chosen.price==null?"가격 비공개":won(chosen.price*qty)}</div>
-      <div className="actions"><button disabled={busy} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:qty},token))}>매수</button><button className="danger" disabled={busy} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:qty},token))}>매도</button><button className="gold" disabled={busy || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
+      <div className="actions"><button disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:qty},token))}>매수</button><button className="danger" disabled={busy || state?.game?.status!=="running"} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:qty},token))}>매도</button><button className="gold" disabled={busy || state?.game?.status!=="running" || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
       <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 같은 라운드의 시크릿 효과는 한 번만 적용됩니다.</small>
     </section></div>}
     {message && <div className="toast">{message}<button onClick={()=>setMessage("")}>확인</button></div>}
