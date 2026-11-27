@@ -88,3 +88,15 @@
 .teacher-auth-switch{display:flex;gap:8px;margin:12px 0 16px;flex-wrap:wrap}
 .teacher-auth-switch button{flex:1;min-width:130px}
 .teacher-auth-switch button.active{background:var(--accent,#d8a84e);color:#172033;border-color:transparent}
+
+/* 학생 화면에서 첫 화면으로 돌아가기 */
+.round-controls{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.home-return{padding:10px 13px;white-space:nowrap;font-size:12px;border:1px solid #42536a}
+.student-top-mark,.mark{cursor:zoom-in}
+/* 로고 두 번 클릭 확대 */
+.logo-lightbox{position:fixed;inset:0;z-index:20;background:#050a12ed;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+.logo-lightbox-mark{width:min(62vw,420px);height:min(62vw,420px);padding:28px;border:1px solid #d9a441;border-radius:34px;background:linear-gradient(145deg,#1c2b40,#101a29);color:#e7b858;box-shadow:0 24px 90px #000a}
+.logo-lightbox-mark .alt-logo-graph{width:100%;height:100%}
+.logo-lightbox p{font-size:20px;font-weight:800;color:#e7b858;letter-spacing:2px}
+.logo-lightbox-close{position:absolute;right:24px;top:24px;background:#26364c;color:#edf2f8}
+@media(max-width:520px){.round-controls{gap:5px}.home-return{padding:9px 10px;font-size:11px}.round-pill{padding:9px 11px;font-size:12px}.logo-lightbox-mark{width:78vw;height:78vw;padding:18px;border-radius:24px}}

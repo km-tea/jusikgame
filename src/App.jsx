@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ALT_DELTAS, getAltLogoPoints } from "../shared/alt-graph.js";
+import { getAltLogoPoints } from "../shared/alt-graph.js";
 
 const api = async (path, body, token) => {
   // Netlify rewrite(/api/*)를 거치지 않고 Functions 주소를 직접 호출한다.
@@ -21,12 +21,20 @@ const api = async (path, body, token) => {
 const won = n => `${Math.round(Number(n || 0)).toLocaleString("ko-KR")}원`;
 const clock = n => `${Math.floor(Number(n||0)/60).toString().padStart(2,"0")}:${(Number(n||0)%60).toString().padStart(2,"0")}`;
 const ALT_LOGO_POINTS = getAltLogoPoints();
-function AltTrendLogo() {
-  const line = ALT_LOGO_POINTS.map(point => `${point.x},${point.y}`).join(" ");
-  const rises = ALT_LOGO_POINTS.filter(point => point.rising);
-  return <svg className="alt-logo-graph" viewBox="0 0 100 100" role="img" aria-label={`알트엔터 주가 추세 로고. ${ALT_DELTAS.length}라운드 중 3회 상승하고 전체적으로 하락하는 그래프`}>
+function AltTrendLogo({ variantKey = "home", onDoubleClick }) {
+  // 게임방 코드로 로고 변형을 고정해 새 게임마다 달라지고, 새로고침해도 유지한다.
+  const seed = Array.from(String(variantKey || "home")).reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const points = ALT_LOGO_POINTS.map((point, index) => ({
+    ...point,
+    y: Math.max(13, Math.min(88, point.y + (((seed >>> (index % 16)) + index * 7) % 9 - 4))),
+  }));
+  const line = points.map(point => `${point.x},${point.y}`).join(" ");
+  const rises = points.filter(point => point.rising);
+  const accents = ["#e7b858", "#7dd3b0", "#8db8ef", "#d99acb", "#e59b70"];
+  const accent = accents[seed % accents.length];
+  return <svg onDoubleClick={onDoubleClick} title="두 번 클릭하면 로고를 크게 볼 수 있습니다" className="alt-logo-graph" viewBox="0 0 100 100" role="img" aria-label={`미스터리 거래소 로고 변형 ${seed % accents.length + 1}. 알트엔터 주가 추세 그래프`}>
     <path d="M5 90 H95" stroke="currentColor" opacity=".22" strokeWidth="1.5" fill="none" />
-    <polyline points={line} fill="none" stroke="#e7b858" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+    <polyline points={line} fill="none" stroke={accent} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
     {rises.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.4" fill="#73d6a2" stroke="#142235" strokeWidth="1.5" />)}
   </svg>;
 }
@@ -76,6 +84,7 @@ export default function App() {
   const [game, setGame] = useState(null);
   const [state, setState] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [logoExpanded, setLogoExpanded] = useState(false);
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -152,6 +161,13 @@ export default function App() {
     setToken(d.token); setMode("player");
     if (d.reconnected) setMessage("기존 참가자 정보로 재접속했습니다. 이전 자산과 거래 기록을 이어서 이용할 수 있습니다.");
   });
+  const returnToHome = () => {
+    // 학생 입장 토큰만 정리하고 교사 계정 세션은 남겨 두어 첫 화면에서 다시 교사 관리실에 들어갈 수 있다.
+    localStorage.removeItem("mystery_exchange_token");
+    localStorage.removeItem("mystery_exchange_role");
+    setToken(""); setState(null); setGame(null); setSelected(null); setTab("market"); setMode("home");
+    setMessage("첫 화면으로 돌아왔습니다. 교사용 관리실에서 다시 로그인할 수 있습니다.");
+  };
   const teacherLogin = () => act(async () => {
     const d = await api("teacher-login", { pin, action: teacherAuthMode, username: teacherUsername, password: teacherPassword, display_name: teacherDisplayName });
     localStorage.setItem("mystery_exchange_teacher_session", d.teacher_session_token);
@@ -200,7 +216,7 @@ export default function App() {
   };
 
   if (!token && mode !== "teacher") return <main className="shell">
-    <header className="brand"><div className="mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
+    <header className="brand"><div className="mark" onDoubleClick={() => setLogoExpanded(true)}><AltTrendLogo variantKey={room || "home"} onDoubleClick={() => setLogoExpanded(true)} /></div><div><div className="eyebrow">MYSTERY STOCK EXCHANGE</div><h1>미스터리 거래소</h1><p>숨겨진 규칙을 찾아 최고의 투자자가 되어라.</p></div></header>
     <section className="home-grid">
       <article className="panel">
         <h2>게임 참가</h2><label>게임방 코드</label><input value={room} onChange={e=>setRoom(e.target.value)} placeholder="예: A7K9Q2"/>
@@ -296,13 +312,14 @@ export default function App() {
       })()}
     </section>}
     {message && <p className="error">{message}</p>}
+    {logoExpanded && <div className="logo-lightbox" onClick={() => setLogoExpanded(false)}><button type="button" className="logo-lightbox-close" onClick={() => setLogoExpanded(false)}>닫기 ×</button><div className="logo-lightbox-mark" onDoubleClick={e=>e.stopPropagation()}><AltTrendLogo variantKey={room || "home"} /></div><p>미스터리 거래소</p></div>}
   </main>;
 
   const me = state?.me;
   const stocks = state?.stocks || [];
   const chosen = stocks.find(s=>s.id===selected);
   return <main className="shell">
-    <header className="top student-top"><div className="student-top-brand"><div className="student-top-mark"><AltTrendLogo /></div><div><div className="eyebrow">MYSTERY EXCHANGE · {state?.game?.room_code}</div><h1>미스터리 거래소</h1></div></div><div className="round-pill">ROUND {state?.game?.current_round || 0} / {state?.game?.total_rounds}<br/><span className="timer">{clock(state?.game?.seconds_remaining)}</span></div></header>
+    <header className="top student-top"><div className="student-top-brand"><div className="student-top-mark" onDoubleClick={() => setLogoExpanded(true)}><AltTrendLogo variantKey={state?.game?.room_code || room || "home"} onDoubleClick={() => setLogoExpanded(true)} /></div><div><div className="eyebrow">MYSTERY EXCHANGE · {state?.game?.room_code}</div><h1>미스터리 거래소</h1></div></div><div className="round-controls"><div className="round-pill">ROUND {state?.game?.current_round || 0} / {state?.game?.total_rounds}<br/><span className="timer">{clock(state?.game?.seconds_remaining)}</span></div><button type="button" className="ghost home-return" onClick={returnToHome} title="학생 화면을 나가 첫 화면으로 돌아갑니다">첫 화면</button></div></header>
     <section className="hero-stats">
       <div><small>게임 상태</small><b>{state?.game?.status==="running"?"거래 진행 중":state?.game?.status==="finished"?"게임 종료":state?.game?.status==="cancelled"?"게임 취소":state?.game?.status==="waiting"?"시작 대기":"일시 정지"}</b></div>
       <div><small>내 보유 현금</small><b>{won(me?.cash)}</b></div>
@@ -325,6 +342,7 @@ export default function App() {
       <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 같은 라운드의 시크릿 효과는 한 번만 적용됩니다.</small>
     </section></div>}
     {message && <div className="toast">{message}<button onClick={()=>setMessage("")}>확인</button></div>}
+    {logoExpanded && <div className="logo-lightbox" onClick={() => setLogoExpanded(false)}><button type="button" className="logo-lightbox-close" onClick={() => setLogoExpanded(false)}>닫기 ×</button><div className="logo-lightbox-mark" onDoubleClick={e=>e.stopPropagation()}><AltTrendLogo variantKey={state?.game?.room_code || room || "home"} /></div><p>미스터리 거래소</p></div>}
   </main>;
 }
 
