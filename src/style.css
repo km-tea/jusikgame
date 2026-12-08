@@ -100,3 +100,20 @@
 .logo-lightbox p{font-size:20px;font-weight:800;color:#e7b858;letter-spacing:2px}
 .logo-lightbox-close{position:absolute;right:24px;top:24px;background:#26364c;color:#edf2f8}
 @media(max-width:520px){.round-controls{gap:5px}.home-return{padding:9px 10px;font-size:11px}.round-pill{padding:9px 11px;font-size:12px}.logo-lightbox-mark{width:78vw;height:78vw;padding:18px;border-radius:24px}}
+
+
+/* 교사용 10개 주식 규칙 안내 */
+.stock-rules-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.stock-rules-heading h2{margin-bottom:6px}
+.stock-rules-count{flex:0 0 auto;padding:7px 11px;border:1px solid #8d6d32;border-radius:999px;color:#f0c66d;font-size:12px;font-weight:800;background:#302817}
+.stock-rules-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stock-rule-card{min-width:0;padding:16px;border:1px solid #30435b;border-radius:14px;background:linear-gradient(145deg,#17283d,#101b2b);display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+.stock-rule-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.stock-rule-number{font-size:11px;font-weight:900;letter-spacing:1px;color:#e7b858}
+.stock-rule-group{font-size:10px;color:#aab8ca;border:1px solid #3b4d63;border-radius:999px;padding:4px 8px}
+.stock-rule-card h3{font-size:19px;margin:0;color:#f2f5fa}
+.stock-rule-card p{font-size:12px;line-height:1.65;color:#c1ccda;margin:0}
+.stock-rule-card strong{font-size:13px;line-height:1.65;color:#f0c66d;font-weight:750}
+.stock-rule-card small{font-size:11px;line-height:1.6;color:#91a4ba;border-top:1px solid #2c4058;padding-top:8px;width:100%}
+.stock-rules-footnote{font-size:11px;line-height:1.65;color:#91a4ba;margin:16px 0 0;padding:12px;border-radius:10px;background:#101c2b}
+@media(max-width:640px){.stock-rules-grid{grid-template-columns:1fr}.stock-rules-heading{align-items:center}.stock-rule-card{padding:14px}}

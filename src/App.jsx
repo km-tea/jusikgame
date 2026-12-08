@@ -19,6 +19,19 @@ const api = async (path, body, token) => {
   return data;
 };
 const won = n => `${Math.round(Number(n || 0)).toLocaleString("ko-KR")}원`;
+
+const STOCK_RULES = [
+  { name:"맛소금융", group:"시장 흐름", rule:"기존 7개 종목 가운데 맛소금융을 제외한 나머지 6개 종목의 주가 방향을 확인합니다.", detail:"4개 이상 상승하면 +20%, 4개 이상 하락하면 -10%, 어느 조건에도 해당하지 않으면 변동 없습니다.", note:"새로 추가된 새싹에너지·한결유통·별빛미디어는 상승·하락 개수에 포함하지 않습니다." },
+  { name:"무조건설", group:"연동 종목", rule:"방어제철의 실제 적용 주가가 직전 가격보다 상승했는지 확인합니다.", detail:"방어제철이 상승하면 +10%, 상승하지 않으면 -10%입니다." },
+  { name:"방어제철", group:"보유량 연동", rule:"이번 라운드 종료 시점의 전체 보유량과 직전 라운드 종료 시점의 전체 보유량을 비교합니다.", detail:"보유량이 1주 늘 때마다 -200원, 1주 줄 때마다 +200원입니다. 보유량 변화가 없으면 변동 없습니다." },
+  { name:"알트엔터", group:"고정 변동", rule:"게임 생성 시 정해진 라운드별 변동 배열을 사용합니다.", detail:"24라운드 기준 상승은 정확히 3회이며 전체 누적 흐름은 하락입니다. 15라운드 게임은 앞의 15개 변동값을 사용하며, 이 구간에도 상승은 정확히 3회입니다.", note:"로고 그래프는 실제 알트엔터 변동 배열을 바탕으로 표시됩니다." },
+  { name:"열림보안", group:"시크릿 연동", rule:"후자전자에 시크릿이 걸려 다음 라운드에 효과가 활성화되는지 확인합니다.", detail:"후자전자 시크릿이 활성화되면 +13%, 활성화되지 않으면 -1,000원입니다." },
+  { name:"코요테크", group:"매수량 연동", rule:"이번 라운드 코요테크의 총매수량과 후자전자의 총매수량을 비교합니다.", detail:"코요테크 매수량이 더 많으면 +1,400원, 같거나 적으면 -700원입니다." },
+  { name:"후자전자", group:"보유량 조건", rule:"이번 라운드 종료 시점의 전체 보유량을 확인합니다.", detail:"10주 이상 30주 이하(양 끝값 포함)이면 +1,500원, 그 외에는 -1,000원입니다." },
+  { name:"새싹에너지", group:"신규 종목", rule:"방어제철의 실제 적용 주가가 직전 가격보다 상승했는지 확인합니다.", detail:"방어제철이 상승하면 +800원, 상승하지 않으면 -500원입니다." },
+  { name:"한결유통", group:"신규 종목", rule:"이번 라운드 코요테크와 열림보안의 총매수량을 비교합니다.", detail:"코요테크 매수량이 더 많으면 +1,100원, 같거나 적으면 -600원입니다." },
+  { name:"별빛미디어", group:"신규 종목", rule:"알트엔터의 실제 적용 주가가 직전 가격보다 상승했는지 확인합니다.", detail:"알트엔터가 상승하면 별빛미디어의 직전 주가 기준 +5%, 상승하지 않으면 -3%입니다.", note:"계산 결과는 원 단위로 반올림하며, 모든 종목의 최저 주가는 100원입니다." }
+];
 const clock = n => `${Math.floor(Number(n||0)/60).toString().padStart(2,"0")}:${(Number(n||0)%60).toString().padStart(2,"0")}`;
 const ALT_LOGO_POINTS = getAltLogoPoints();
 function AltTrendLogo({ variantKey = "home", onDoubleClick }) {
@@ -250,7 +263,18 @@ export default function App() {
       <button className="gold" disabled={busy || !teacherSessionToken || !schoolName.trim() || !className.trim()} onClick={create}>학급 게임방 생성</button>
     </section>
     {token && <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>}
-    {token && <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button></nav>}
+    {token && <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button><button className={teacherTab==="rules"?"active":""} onClick={()=>setTeacherTab("rules")}>주식 규칙</button></nav>}
+    {token && teacherTab==="rules" && <section className="panel teacher-stock-rules">
+      <div className="stock-rules-heading"><div><h2>10개 주식 규칙</h2><p className="muted">현재 주가 엔진에 실제 적용되는 규칙입니다. 주식 종목을 확인하며 수업 중 참고할 수 있습니다.</p></div><span className="stock-rules-count">10개 종목</span></div>
+      <div className="stock-rules-grid">
+        {STOCK_RULES.map((item,index)=><article className="stock-rule-card" key={item.name}>
+          <div className="stock-rule-top"><span className="stock-rule-number">{String(index+1).padStart(2,"0")}</span><span className="stock-rule-group">{item.group}</span></div>
+          <h3>{item.name}</h3><p>{item.rule}</p><strong>{item.detail}</strong>
+          {item.note && <small>{item.note}</small>}
+        </article>)}
+      </div>
+      <p className="stock-rules-footnote">공통 적용: 주가가 100원 아래로 내려가지 않도록 제한합니다. 기존에 생성된 7개 종목 게임은 기존 7개 종목 규칙으로 계속 진행됩니다.</p>
+    </section>}
     {token && teacherTab==="operations" && <>
     <section className="panel">
       <h2>게임 시작 및 진행</h2>
