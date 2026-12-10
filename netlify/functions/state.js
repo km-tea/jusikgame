@@ -76,7 +76,16 @@ export async function handler(e){
   const myValue=me?portfolio.reduce((n,p)=>n+Number(p.quantity)*Number(p.price),0):0;
   const hidden=a.type==="player" && (await c.query("SELECT 1 FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2 LIMIT 1",[gameId,g.current_round])).rowCount>0;
   const rankPlayers=players.map((p,index)=>({id:p.id,name:p.name,total_asset:hidden&&a.type!=="teacher"?null:Number(p.total_asset),rank:index+1}));
-  const rules=rulesFor(g.current_round,g.total_rounds,g.rule_config,stocks.length).filter(rule=>stocks.some(stock=>stock.name===rule.stock_name));
+  let rules=rulesFor(g.current_round,g.total_rounds,g.rule_config,stocks.length).filter(rule=>stocks.some(stock=>stock.name===rule.stock_name));
+  rules=rules.map(({next_clue,next_clue_round,...rule})=>({...rule,stock_id:Number(stocks.find(stock=>stock.name===rule.stock_name)?.id),has_next_clue:Boolean(next_clue),next_clue_round}));
+  if(a.type==="player"){
+   const clueRows=(await c.query(`SELECT s.name stock_name,rcp.reveal_round,rcp.clue_text,rcp.created_at
+    FROM rule_clue_purchases rcp JOIN stocks s ON s.id=rcp.stock_id
+    WHERE rcp.game_id=$1 AND rcp.player_id=$2 AND rcp.reveal_round>$3 ORDER BY rcp.created_at,rcp.id`,[gameId,a.player.id,g.current_round])).rows;
+   const byStock=new Map();
+   for(const clue of clueRows){if(!byStock.has(clue.stock_name))byStock.set(clue.stock_name,[]);byStock.get(clue.stock_name).push({round:Number(clue.reveal_round),text:clue.clue_text});}
+   rules=rules.map(rule=>({...rule,paid_clues:byStock.get(rule.stock_name)||[]}));
+  }
   const actualRules=a.type==="teacher"?describeRuleConfig(g.rule_config,stocks.length):undefined;
   const gameView={...g,seconds_remaining:secondsRemaining,server_time:Date.now()};
   delete gameView.rule_config;

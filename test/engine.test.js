@@ -84,10 +84,12 @@ test("모든 변형 규칙은 24라운드의 5·10·15·20R 공개 단계에 맞
   assert.match(at5["새싹에너지"], /상승하면/);
   assert.doesNotMatch(before10["방어제철"], /1주당/);
   assert.match(at10["방어제철"], /1주당/);
-  assert.doesNotMatch(before15["별빛미디어"], /알트엔터의/);
-  assert.match(at15["별빛미디어"], /알트엔터의/);
-  assert.doesNotMatch(before20["맛소금융"], /나머지 9개 종목/);
-  assert.match(at20["맛소금융"], /나머지 9개 종목/);
+  assert.match(before15["별빛미디어"], /알트엔터의/);
+  assert.doesNotMatch(before5["별빛미디어"], /상승하면/);
+  assert.match(at5["별빛미디어"], /상승하면/);
+  assert.match(before20["맛소금융"], /나머지 9개 종목/);
+  assert.doesNotMatch(before20["맛소금융"], /[345]개 이상의/);
+  assert.match(at20["맛소금융"], /[345]개 이상의/);
 });
 
 test("15라운드 게임의 변형 규칙도 3·6·9·12R 공개 단계에 맞춰 표시", async () => {
@@ -105,8 +107,20 @@ test("15라운드 게임의 변형 규칙도 3·6·9·12R 공개 단계에 맞�
   assert.match(at3["새싹에너지"], /상승하면/);
   assert.doesNotMatch(before6["방어제철"], /1주당/);
   assert.match(at6["방어제철"], /1주당/);
-  assert.doesNotMatch(before9["별빛미디어"], /알트엔터의/);
-  assert.match(at9["별빛미디어"], /알트엔터의/);
-  assert.doesNotMatch(before12["맛소금융"], /나머지 9개 종목/);
-  assert.match(at12["맛소금융"], /나머지 9개 종목/);
+  assert.match(before9["별빛미디어"], /알트엔터의/);
+  assert.doesNotMatch(before3["별빛미디어"], /상승하면/);
+  assert.match(at3["별빛미디어"], /상승하면/);
+  assert.match(before12["맛소금융"], /나머지 9개 종목/);
+  assert.doesNotMatch(before12["맛소금융"], /[345]개 이상의/);
+  assert.match(at12["맛소금융"], /[345]개 이상의/);
+});
+
+
+test("게임 시작부터 모든 종목에 기본 단서가 있고 다음 유료 힌트가 계산됨", () => {
+  const rules=rulesFor(0,24,null,10);
+  assert.equal(rules.length,10);
+  for(const rule of rules){
+    assert.ok(rule.display && !/^●+$/.test(rule.display.replaceAll(" ","")), `${rule.stock_name} 기본 단서 없음`);
+    assert.ok(rule.next_clue && rule.next_clue_round>1, `${rule.stock_name} 다음 힌트 없음`);
+  }
 });

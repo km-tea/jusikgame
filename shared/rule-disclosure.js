@@ -27,5 +27,11 @@ export const rulesFor = (round, total, config = null, stockCount = 10) => {
   const dots='●'.repeat(Math.max(2,[...word.replace(/\s/g,'')].length));
   return revealRound(rawAt)===stage.find(n=>n>round)?`[[NEXT:${dots}]]`:dots;
  }).join(' ');
- return Object.entries(items).map(([stock_name,parts])=>({stock_name,display:render(parts)}));
+ return Object.entries(items).map(([stock_name,parts])=>{
+  // 모든 종목은 게임 시작부터 최소 한 가지 단서를 보여 준다.
+  const visibleParts=parts.map(([rawAt,word],index)=>index===0?[0,word]:[rawAt,word]);
+  const nextStage=stage.find(n=>n>round && visibleParts.some(([rawAt])=>rawAt!==0 && revealRound(rawAt)===n));
+  const nextWords=nextStage?visibleParts.filter(([rawAt])=>rawAt!==0 && revealRound(rawAt)===nextStage).map(([,word])=>word):[];
+  return {stock_name,display:render(visibleParts),next_clue:nextWords.join(' '),next_clue_round:nextWords.length?nextStage:null};
+ });
 };

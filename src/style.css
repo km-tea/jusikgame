@@ -118,3 +118,14 @@
 .stock-rules-footnote{font-size:11px;line-height:1.65;color:#91a4ba;margin:16px 0 0;padding:12px;border-radius:10px;background:#101c2b}
 @media(max-width:640px){.stock-rules-grid{grid-template-columns:1fr}.stock-rules-heading{align-items:center}.stock-rule-card{padding:14px}}
 .rule-strength-help{margin:10px 0 16px;font-size:13px;line-height:1.6}
+
+/* 규칙 추리 노트: 단어 간격과 줄바꿈, 유료 힌트 */
+.rule-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rule-title>span{font-size:11px;color:#91a4ba}
+.rule p.rule-text{white-space:normal;overflow-wrap:anywhere;word-break:keep-all;line-height:2.15;letter-spacing:.015em;text-align:left;margin:9px 0;padding:14px 15px}
+.rule-text .next-clue{display:inline-block;letter-spacing:.12em;margin:0 2px}
+.rule-actions{display:flex;justify-content:flex-end;margin:8px 0 3px}
+.clue-buy{font-size:12px;padding:9px 13px;border:1px solid #9a783b;color:#f1ce7e}
+.paid-clue{display:flex;flex-direction:column;gap:6px;margin:9px 0;padding:11px 13px;border:1px solid #6c5731;border-radius:10px;background:#302817;line-height:1.65}
+.paid-clue b{font-size:11px;color:#e7b858}
+.paid-clue span{font-size:13px;color:#fff0c7;overflow-wrap:anywhere;word-break:keep-all}
