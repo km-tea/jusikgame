@@ -117,3 +117,4 @@
 .stock-rule-card small{font-size:11px;line-height:1.6;color:#91a4ba;border-top:1px solid #2c4058;padding-top:8px;width:100%}
 .stock-rules-footnote{font-size:11px;line-height:1.65;color:#91a4ba;margin:16px 0 0;padding:12px;border-radius:10px;background:#101c2b}
 @media(max-width:640px){.stock-rules-grid{grid-template-columns:1fr}.stock-rules-heading{align-items:center}.stock-rule-card{padding:14px}}
+.rule-strength-help{margin:10px 0 16px;font-size:13px;line-height:1.6}

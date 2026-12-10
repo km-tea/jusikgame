@@ -1,5 +1,6 @@
 import {db,json,tokenOf,auth,finishRound} from "./_shared.js";
 import { rulesFor } from "../../shared/rule-disclosure.js";
+import { describeRuleConfig } from "../../shared/rule-variants.js";
 export async function handler(e){
  const c=await db().connect();
  let inTx=false;
@@ -9,18 +10,18 @@ export async function handler(e){
   const gameId=a.type==="teacher"?a.game.id:a.player.game_id;
   // 학생들의 주기적 화면 갱신은 일반 조회로 처리한다. 라운드 종료 시점에만
   // 잠금을 걸어 여러 학생의 조회가 거래/시작 요청을 막지 않게 한다.
-  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1",[gameId])).rows[0];
+  let g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name,rule_config FROM games WHERE id=$1",[gameId])).rows[0];
   if(!g)return json(404,{error:"게임방 정보를 찾을 수 없습니다."});
   let roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
   let elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
   if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
     await c.query("BEGIN"); inTx=true;
-    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
+    g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name,rule_config FROM games WHERE id=$1 FOR UPDATE",[gameId])).rows[0];
     roundSeconds=Number(g.remaining_seconds ?? Number(g.round_minutes)*60);
     elapsed=g.round_started_at?Math.floor((Date.now()-new Date(g.round_started_at).getTime())/1000):0;
     if(g.status==="running" && g.round_started_at && elapsed>=roundSeconds){
       await finishRound(c,g);
-      g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name FROM games WHERE id=$1",[gameId])).rows[0];
+      g=(await c.query("SELECT id,room_code,status,total_rounds,round_minutes,current_round,round_started_at,remaining_seconds,school_name,grade,class_name,rule_config FROM games WHERE id=$1",[gameId])).rows[0];
     }
     await c.query("COMMIT"); inTx=false;
   }
@@ -75,8 +76,11 @@ export async function handler(e){
   const myValue=me?portfolio.reduce((n,p)=>n+Number(p.quantity)*Number(p.price),0):0;
   const hidden=a.type==="player" && (await c.query("SELECT 1 FROM secrets WHERE game_id=$1 AND starts_round<=$2 AND ends_round>=$2 LIMIT 1",[gameId,g.current_round])).rowCount>0;
   const rankPlayers=players.map((p,index)=>({id:p.id,name:p.name,total_asset:hidden&&a.type!=="teacher"?null:Number(p.total_asset),rank:index+1}));
-  const rules=rulesFor(g.current_round,g.total_rounds).filter(rule=>stocks.some(stock=>stock.name===rule.stock_name));
+  const rules=rulesFor(g.current_round,g.total_rounds,g.rule_config,stocks.length).filter(rule=>stocks.some(stock=>stock.name===rule.stock_name));
+  const actualRules=a.type==="teacher"?describeRuleConfig(g.rule_config,stocks.length):undefined;
   const gameView={...g,seconds_remaining:secondsRemaining,server_time:Date.now()};
+  delete gameView.rule_config;
+  if(a.type==="teacher") gameView.rule_strength=g.rule_config?.strength || "original";
   if(a.type==="teacher"){
    const tradeHistory=(await c.query(`SELECT t.id,p.name player_name,s.name stock_name,t.round_no,t.side,t.quantity,t.unit_price,t.created_at
     FROM trades t JOIN players p ON p.id=t.player_id JOIN stocks s ON s.id=t.stock_id
@@ -96,7 +100,7 @@ export async function handler(e){
     portfoliosByPlayer.get(row.player_id).push({stock_id:Number(row.stock_id),name:row.name,quantity:Number(row.quantity),price:Number(row.price)});
    }
    const playerDetails=players.map(p=>({id:p.id,name:p.name,cash:Number(p.cash),stock_value:Number(p.stock_value),total_asset:Number(p.total_asset),total_shares:Number(p.total_shares),secret_used:p.secret_used,portfolio:portfoliosByPlayer.get(p.id)||[]}));
-   return json(200,{game:gameView,players:rankPlayers,player_details:playerDetails,stocks:out,trade_history:tradeHistory,secret_history:secretHistory,rules});
+   return json(200,{game:gameView,players:rankPlayers,player_details:playerDetails,stocks:out,trade_history:tradeHistory,secret_history:secretHistory,rules,actual_rules:actualRules});
   }
   return json(200,{game:gameView,players:rankPlayers,stocks:out,me:{...me,stock_value:hidden?null:myValue,total_asset:hidden?null:Number(me.cash)+myValue},portfolio:portfolio.map(p=>({...p,price:hidden?null:Number(p.price)})),rules});
  }catch(e){if(inTx){try{await c.query("ROLLBACK");}catch{}} return json(500,{error:e.message});}finally{c.release();}

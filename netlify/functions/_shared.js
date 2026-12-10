@@ -90,13 +90,15 @@ export async function finishRound(client, game) {
   const getVol = name => vol.get(idByName[name]) || {buys:0,sells:0};
   const getHeld = name => held.get(idByName[name]) || 0;
   const getPrevHeld = name => prevHeld.get(idByName[name]) ?? 0;
+  const ruleConfig = game.rule_config || {};
   const engine = calculateRound({
     stocks: ss,
     roundNo,
     holdings: Object.fromEntries(ss.map(s=>[s.name,getHeld(s.name)])),
     previousHoldings: Object.fromEntries(ss.map(s=>[s.name,getPrevHeld(s.name)])),
-    buyVolumes: Object.fromEntries(ss.map(s=>[s.name,Number(getVol(s.name).buys)])),
+    buyVolumes: Object.fromEntries(ss.flatMap(s=>[[s.name,Number(getVol(s.name).buys)],[`${s.name}_sell`,Number(getVol(s.name).sells)]])),
     secretStockIds,
+    ruleConfig,
   });
   const calculated = new Map(engine.stocks.map(s=>[s.id,s]));
   // 종목 수가 늘어나도 종목별 DB 왕복이 늘지 않도록 가격 갱신과 이력 저장을

@@ -28,8 +28,10 @@ CREATE TABLE IF NOT EXISTS games (
   teacher_id BIGINT REFERENCES teacher_accounts(id),
   school_name TEXT,
   grade TEXT,
-  class_name TEXT
+  class_name TEXT,
+  rule_config JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+ALTER TABLE games ADD COLUMN IF NOT EXISTS rule_config JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE TABLE IF NOT EXISTS players (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,

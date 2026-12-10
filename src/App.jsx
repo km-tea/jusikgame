@@ -21,7 +21,7 @@ const api = async (path, body, token) => {
 const won = n => `${Math.round(Number(n || 0)).toLocaleString("ko-KR")}원`;
 
 const STOCK_RULES = [
-  { name:"맛소금융", group:"시장 흐름", rule:"기존 7개 종목 가운데 맛소금융을 제외한 나머지 6개 종목의 주가 방향을 확인합니다.", detail:"4개 이상 상승하면 +20%, 4개 이상 하락하면 -10%, 어느 조건에도 해당하지 않으면 변동 없습니다.", note:"새로 추가된 새싹에너지·한결유통·별빛미디어는 상승·하락 개수에 포함하지 않습니다." },
+  { name:"맛소금융", group:"시장 흐름", rule:"현재 게임에 상장된 전체 종목 중 맛소금융을 제외한 나머지 종목의 주가 방향을 확인합니다.", detail:"4개 이상 상승하면 +20%, 4개 이상 하락하면 -10%, 어느 조건에도 해당하지 않으면 변동 없습니다.", note:"10종목 게임은 나머지 9개 종목, 기존 7종목 게임은 나머지 6개 종목을 집계합니다." },
   { name:"무조건설", group:"연동 종목", rule:"방어제철의 실제 적용 주가가 직전 가격보다 상승했는지 확인합니다.", detail:"방어제철이 상승하면 +10%, 상승하지 않으면 -10%입니다." },
   { name:"방어제철", group:"보유량 연동", rule:"이번 라운드 종료 시점의 전체 보유량과 직전 라운드 종료 시점의 전체 보유량을 비교합니다.", detail:"보유량이 1주 늘 때마다 -200원, 1주 줄 때마다 +200원입니다. 보유량 변화가 없으면 변동 없습니다." },
   { name:"알트엔터", group:"고정 변동", rule:"게임 생성 시 정해진 라운드별 변동 배열을 사용합니다.", detail:"24라운드 기준 상승은 정확히 3회이며 전체 누적 흐름은 하락입니다. 15라운드 게임은 앞의 15개 변동값을 사용하며, 이 구간에도 상승은 정확히 3회입니다.", note:"로고 그래프는 실제 알트엔터 변동 배열을 바탕으로 표시됩니다." },
@@ -107,7 +107,7 @@ export default function App() {
   const [schoolName, setSchoolName] = useState("");
   const [grade, setGrade] = useState("6학년");
   const [className, setClassName] = useState("1반");
-  const [settings, setSettings] = useState({ rounds: 24, minutes: 5 });
+  const [settings, setSettings] = useState({ rounds: 24, minutes: 5, ruleStrength: "normal" });
   const [engineTest, setEngineTest] = useState(null);
   const [teacherTab, setTeacherTab] = useState("operations");
   const [testingEngine, setTestingEngine] = useState(false);
@@ -200,7 +200,7 @@ export default function App() {
     setMessage(d.registered ? "교사 계정이 생성되었습니다. 기존 게임방이 있다면 최초 계정에 연결됩니다." : `${d.teacher.display_name} 교사 계정으로 로그인했습니다.`);
   });
   const create = () => act(async () => {
-    const d = await api("create", { teacher_session_token: teacherSessionToken, school_name: schoolName, grade, class_name: className, rounds: settings.rounds, round_minutes: settings.minutes });
+    const d = await api("create", { teacher_session_token: teacherSessionToken, school_name: schoolName, grade, class_name: className, rounds: settings.rounds, round_minutes: settings.minutes, rule_strength: settings.ruleStrength });
     localStorage.setItem("mystery_exchange_token", d.teacher_token); localStorage.setItem("mystery_exchange_teacher_token", d.teacher_token); localStorage.setItem("mystery_exchange_role", "teacher"); localStorage.setItem("mystery_exchange_room", d.room_code);
     setTeacherToken(d.teacher_token); setRoom(d.room_code); setToken(d.teacher_token); setMode("teacher");
     const list = await api("teacher-games", {}, teacherSessionToken); setTeacherGames(list.games || []);
@@ -259,15 +259,15 @@ export default function App() {
     </section>
     <section className="panel teacher-create-panel">
       <h2>새 학급 게임방 만들기</h2>
-      <div className="teacher-create-grid"><div><label>학교명</label><input value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="예: 행복초등학교"/></div><div><label>학년</label><select value={grade} onChange={e=>setGrade(e.target.value)}>{["1학년","2학년","3학년","4학년","5학년","6학년","중학교","기타"].map(v=><option key={v}>{v}</option>)}</select></div><div><label>반</label><input value={className} onChange={e=>setClassName(e.target.value)} placeholder="예: 1반"/></div><div><label>게임 라운드</label><select value={settings.rounds} onChange={e=>setSettings({...settings,rounds:Number(e.target.value)})}><option value="24">24라운드</option><option value="15">15라운드</option></select></div><div><label>라운드 시간</label><select value={settings.minutes} onChange={e=>setSettings({...settings,minutes:Number(e.target.value)})}>{[1,2,3,4,5].map(n=><option value={n}>{n}분</option>)}</select></div></div>
+      <div className="teacher-create-grid"><div><label>학교명</label><input value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="예: 행복초등학교"/></div><div><label>학년</label><select value={grade} onChange={e=>setGrade(e.target.value)}>{["1학년","2학년","3학년","4학년","5학년","6학년","중학교","기타"].map(v=><option key={v}>{v}</option>)}</select></div><div><label>반</label><input value={className} onChange={e=>setClassName(e.target.value)} placeholder="예: 1반"/></div><div><label>게임 라운드</label><select value={settings.rounds} onChange={e=>setSettings({...settings,rounds:Number(e.target.value)})}><option value="24">24라운드</option><option value="15">15라운드</option></select></div><div><label>라운드 시간</label><select value={settings.minutes} onChange={e=>setSettings({...settings,minutes:Number(e.target.value)})}>{[1,2,3,4,5].map(n=><option value={n}>{n}분</option>)}</select></div><div><label>규칙 변형 강도</label><select value={settings.ruleStrength} onChange={e=>setSettings({...settings,ruleStrength:e.target.value})}><option value="weak">약하게 · 수치 변형 중심</option><option value="normal">보통 · 수치와 조건 변형</option><option value="strong">강하게 · 일부 작동 방식 변화</option></select></div></div><p className="muted rule-strength-help">게임방을 생성할 때마다 선택한 강도에 맞춰 새로운 규칙 조합이 만들어집니다. 생성 후에는 해당 게임방의 규칙이 고정됩니다.</p>
       <button className="gold" disabled={busy || !teacherSessionToken || !schoolName.trim() || !className.trim()} onClick={create}>학급 게임방 생성</button>
     </section>
     {token && <section className="panel"><div className="room-code">게임방 코드 <b>{room}</b></div><p>학생들에게 게임방 코드를 알려주세요.</p><div className="stats"><div><small>진행 라운드</small><b>{state?.game?.current_round || 0} / {state?.game?.total_rounds || settings.rounds}</b></div><div><small>참가자</small><b>{state?.players?.length || 0}명</b></div><div><small>상태</small><b>{({waiting:"시작 대기",running:"진행 중",paused:"일시 정지",finished:"종료",cancelled:"취소됨"})[state?.game?.status] || "대기"}</b></div></div></section>}
     {token && <nav className="tabs teacher-tabs"><button className={teacherTab==="operations"?"active":""} onClick={()=>setTeacherTab("operations")}>게임 운영</button><button className={teacherTab==="management"?"active":""} onClick={()=>setTeacherTab("management")}>기존 게임 관리</button><button className={teacherTab==="student"?"active":""} onClick={()=>setTeacherTab("student")}>학생 거래 화면</button><button className={teacherTab==="rules"?"active":""} onClick={()=>setTeacherTab("rules")}>주식 규칙</button></nav>}
     {token && teacherTab==="rules" && <section className="panel teacher-stock-rules">
-      <div className="stock-rules-heading"><div><h2>10개 주식 규칙</h2><p className="muted">현재 주가 엔진에 실제 적용되는 규칙입니다. 주식 종목을 확인하며 수업 중 참고할 수 있습니다.</p></div><span className="stock-rules-count">10개 종목</span></div>
+      <div className="stock-rules-heading"><div><h2>{state?.stocks?.length || 10}개 주식 규칙</h2><p className="muted">현재 게임방에 실제 적용되는 규칙입니다. {state?.game?.rule_strength && state.game.rule_strength !== "original" ? `변형 강도: ${{weak:"약하게",normal:"보통",strong:"강하게"}[state.game.rule_strength]}` : "기존 규칙"}</p></div><span className="stock-rules-count">{state?.stocks?.length || 10}개 종목</span></div>
       <div className="stock-rules-grid">
-        {STOCK_RULES.map((item,index)=><article className="stock-rule-card" key={item.name}>
+        {(state?.actual_rules?.length ? state.actual_rules : STOCK_RULES).map((item,index)=><article className="stock-rule-card" key={item.name}>
           <div className="stock-rule-top"><span className="stock-rule-number">{String(index+1).padStart(2,"0")}</span><span className="stock-rule-group">{item.group}</span></div>
           <h3>{item.name}</h3><p>{item.rule}</p><strong>{item.detail}</strong>
           {item.note && <small>{item.note}</small>}
@@ -363,7 +363,7 @@ export default function App() {
       <div className="quantity-presets"><span>빠른 선택</span>{[1,5,10,20].map(n=><button type="button" className="ghost" key={n} onClick={()=>setQty(n)}>{n}주</button>)}<button type="button" className="ghost" onClick={()=>setQty(Math.max(1,chosen.price==null?100000:Math.min(100000,Math.floor(Number(me?.cash||0)/Number(chosen.price)))))}>최대 매수</button><button type="button" className="ghost" onClick={()=>setQty(Math.max(1,Number(state?.portfolio?.find(p=>p.name===chosen.name)?.quantity||0)))}>최대 매도</button></div>
       <div className="estimate">예상 거래 금액: {chosen.price==null?"가격 비공개":won(chosen.price*Number(qty||1))}</div>
       <div className="actions"><button disabled={busy || state?.game?.status!=="running" || !Number.isInteger(Number(qty)) || Number(qty)<1 || (chosen.price!=null && Number(qty)*chosen.price>Number(me?.cash||0))} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"buy",quantity:Number(qty)},token))}>매수 {Number(qty)||1}주</button><button className="danger" disabled={busy || state?.game?.status!=="running" || !Number.isInteger(Number(qty)) || Number(qty)<1 || Number(qty)>Number(state?.portfolio?.find(p=>p.name===chosen.name)?.quantity||0)} onClick={()=>act(()=>api("trade",{stock_id:chosen.id,side:"sell",quantity:Number(qty)},token))}>매도 {Number(qty)||1}주</button><button className="gold" disabled={busy || state?.game?.status!=="running" || me?.secret_used || state?.game?.current_round>=state?.game?.total_rounds} onClick={()=>act(()=>api("secret",{stock_id:chosen.id},token))}>시크릿 사용</button></div>
-      <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 같은 라운드의 시크릿 효과는 한 번만 적용됩니다.</small>
+      <small className="muted">시크릿이 적용된 종목도 거래할 수 있습니다. 이때 매매 금액은 화면에 표시되지 않습니다. 한 라운드에는 한 번만 등록할 수 있습니다. 이미 등록된 라운드에는 사용 기회가 소모되지 않습니다.</small>
     </section></div>}
     {message && <div className="toast">{message}<button onClick={()=>setMessage("")}>확인</button></div>}
     {logoExpanded && <div className="logo-lightbox" onClick={() => setLogoExpanded(false)}><button type="button" className="logo-lightbox-close" onClick={() => setLogoExpanded(false)}>닫기 ×</button><div className="logo-lightbox-mark" onDoubleClick={e=>e.stopPropagation()}><AltTrendLogo variantKey={state?.game?.room_code || room || "home"} /></div><p>미스터리 거래소</p></div>}

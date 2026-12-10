@@ -1,4 +1,5 @@
 import { ALT_DELTAS, validateAltDeltas } from "../../shared/alt-graph.js";
+import { normalizeRuleConfig } from "../../shared/rule-variants.js";
 export { ALT_DELTAS } from "../../shared/alt-graph.js";
 
 export const LEGACY_STOCK_NAMES = ["맛소금융", "무조건설", "방어제철", "알트엔터", "열림보안", "코요테크", "후자전자"];
@@ -33,6 +34,7 @@ export function calculateRound({
   previousHoldings = {},
   buyVolumes = {},
   secretStockIds = [],
+  ruleConfig = null,
 }) {
   // 기존에 생성된 7종목 게임은 그대로 진행할 수 있도록 하위 호환을 유지하고,
   // 신규 게임은 10종목을 사용한다.
@@ -49,6 +51,7 @@ export function calculateRound({
     }
   }
 
+  const rules = normalizeRuleConfig(ruleConfig).rules;
   const idByName = Object.fromEntries(stocks.map(s => [s.name, Number(s.id)]));
   const secretIds = new Set(secretStockIds.map(Number));
   const rawChanges = {};
@@ -65,13 +68,17 @@ export function calculateRound({
   };
 
   // 1) 방어제철: 직전 라운드 종료 시점과 이번 라운드 종료 시점의 보유 총량 차이
-  const defenseDelta = (held("방어제철") - prevHeld("방어제철")) * -200;
-  apply("방어제철", defenseDelta, `보유 총량 ${held("방어제철") - prevHeld("방어제철")}주 변화 × 200원`);
+  const defenseDelta = rules.defense.basis === "buy_volume"
+    ? (buys("방어제철") - asInt(buyVolumes["방어제철_sell"])) * -rules.defense.perShare
+    : (held("방어제철") - prevHeld("방어제철")) * -rules.defense.perShare;
+  apply("방어제철", defenseDelta, rules.defense.basis === "buy_volume"
+    ? `순매수 ${buys("방어제철") - asInt(buyVolumes["방어제철_sell"])}주 × ${rules.defense.perShare}원`
+    : `보유 총량 ${held("방어제철") - prevHeld("방어제철")}주 변화 × ${rules.defense.perShare}원`);
 
   // 2) 무조건설: 방어제철의 실제 적용 후 가격이 상승했는지 판정
   const defenseRose = prices["방어제철"] > oldPrice("방어제철");
-  const unconditionalDelta = Math.round(oldPrice("무조건설") * (defenseRose ? 0.10 : -0.10));
-  apply("무조건설", unconditionalDelta, defenseRose ? "방어제철 상승: +10%" : "방어제철 상승 아님: -10%");
+  const unconditionalDelta = Math.round(oldPrice("무조건설") * (defenseRose ? rules.unconditional.rate : -rules.unconditional.rate));
+  apply("무조건설", unconditionalDelta, defenseRose ? `방어제철 상승: +${rules.unconditional.rate*100}%` : `방어제철 상승 아님: -${rules.unconditional.rate*100}%`);
 
   // 3) 알트엔터: 게임 생성 시 저장한 라운드별 고정 변동값
   const altDeltas = Array.isArray(byName["알트엔터"].alt_deltas) ? byName["알트엔터"].alt_deltas : [];
@@ -80,52 +87,54 @@ export function calculateRound({
 
   // 4) 열림보안: 이번 라운드 종료 후 시작될 다음 라운드에 후자전자 시크릿이 활성화되는지
   const hasSecretOnLaterStock = secretIds.has(idByName["후자전자"]);
-  const securityDelta = hasSecretOnLaterStock ? Math.round(oldPrice("열림보안") * 0.13) : -1000;
-  apply("열림보안", securityDelta, hasSecretOnLaterStock ? "후자전자 시크릿 활성: +13%" : "후자전자 시크릿 비활성: -1,000원");
+  const securityDelta = hasSecretOnLaterStock ? Math.round(oldPrice("열림보안") * rules.security.activeRate) : rules.security.inactiveDelta;
+  apply("열림보안", securityDelta, hasSecretOnLaterStock ? `후자전자 시크릿 활성: +${rules.security.activeRate*100}%` : `후자전자 시크릿 비활성: ${rules.security.inactiveDelta}원`);
 
   // 5) 코요테크: 해당 라운드의 누적 매수량 비교
-  const techDelta = buys("코요테크") > buys("후자전자") ? 1400 : -700;
-  apply("코요테크", techDelta, `매수량 비교 ${buys("코요테크")}주 ${buys("후자전자")}주`);
+  const techDelta = buys("코요테크") >= buys("후자전자") + rules.tech.margin ? rules.tech.bonus : rules.tech.penalty;
+  apply("코요테크", techDelta, `매수량 비교 ${buys("코요테크")}주 / ${buys("후자전자")}주 (기준 차이 ${rules.tech.margin}주)`);
 
   // 6) 후자전자: 이번 라운드 종료 시점의 전체 보유량(양 끝값 포함)
   const heldLater = held("후자전자");
-  const laterDelta = heldLater >= 10 && heldLater <= 30 ? 1500 : -1000;
-  apply("후자전자", laterDelta, `보유 총량 ${heldLater}주`);
+  const laterDelta = heldLater >= rules.later.min && heldLater <= rules.later.max ? rules.later.bonus : rules.later.penalty;
+  apply("후자전자", laterDelta, `보유 총량 ${heldLater}주 (기준 ${rules.later.min}~${rules.later.max}주)`);
 
-  // 7) 맛소금융: 기존 7개 시장의 나머지 6개 종목만 판정한다.
-  // 새 종목은 기존 시장 지표를 바꾸지 않아 기존 규칙과 결과가 그대로 유지된다.
-  const rising = LEGACY_STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] > oldPrice(name)).length;
-  const falling = LEGACY_STOCK_NAMES.filter(name => name !== "맛소금융" && prices[name] < oldPrice(name)).length;
-  let tasteDelta = 0;
-  let tasteReason = `상승 ${rising}개·하락 ${falling}개: 변동 없음`;
-  if (rising >= 4) {
-    tasteDelta = Math.round(oldPrice("맛소금융") * 0.20);
-    tasteReason = `상승 ${rising}개: +20%`;
-  } else if (falling >= 4) {
-    tasteDelta = -Math.round(oldPrice("맛소금융") * 0.10);
-    tasteReason = `하락 ${falling}개: -10%`;
-  }
-  apply("맛소금융", tasteDelta, tasteReason);
-
-  // 신규 3종목은 기존 7종목의 계산이 끝난 뒤 한 번에 계산한다.
-  // 별빛미디어가 맛소금융의 확정 방향을 참조하므로 계산 순서를 고정해
-  // 순환 의존성을 만들지 않는다.
+  // 신규 3종목은 맛소금융의 시장 방향을 판정하기 전에 계산한다.
+  // 신규 종목은 기존 종목을 참조하지만, 맛소금융은 신규 종목을 포함한
+  // 전체 시장 방향을 참조하므로 이 순서로 계산하면 순환 의존성이 없다.
   if (hasNewStocks) {
-    const defenseRose = prices["방어제철"] > oldPrice("방어제철");
-    const seedEnergyDelta = defenseRose ? 800 : -500;
+    const defenseRoseForSeed = prices["방어제철"] > oldPrice("방어제철");
+    const seedRose = rules.seed.source === "alt" ? prices["알트엔터"] > oldPrice("알트엔터") : defenseRoseForSeed;
+    const seedEnergyDelta = seedRose ? rules.seed.bonus : rules.seed.penalty;
     apply("새싹에너지", seedEnergyDelta,
-      defenseRose ? "방어제철 상승: +800원" : "방어제철 상승 아님: -500원");
+      `${rules.seed.source === "alt" ? "알트엔터" : "방어제철"} ${seedRose ? "상승" : "상승 아님"}: ${seedRose ? "+" : ""}${seedRose ? rules.seed.bonus : rules.seed.penalty}원`);
 
-    const distributionDelta = buys("코요테크") > buys("열림보안") ? 1100 : -600;
+    const distributionDelta = buys("코요테크") >= buys("열림보안") + rules.distribution.margin ? rules.distribution.bonus : rules.distribution.penalty;
     apply("한결유통", distributionDelta,
-      `매수량 비교: 코요테크 ${buys("코요테크")}주 / 열림보안 ${buys("열림보안")}주`);
+      `매수량 비교: 코요테크 ${buys("코요테크")}주 / 열림보안 ${buys("열림보안")}주 (기준 차이 ${rules.distribution.margin}주)`);
 
-    const altRose = prices["알트엔터"] > oldPrice("알트엔터");
-    const mediaRate = altRose ? 0.05 : -0.03;
+    const altRoseForMedia = prices["알트엔터"] > oldPrice("알트엔터");
+    const mediaRate = altRoseForMedia ? rules.media.riseRate : rules.media.fallRate;
     const mediaDelta = Math.round(oldPrice("별빛미디어") * mediaRate);
     apply("별빛미디어", mediaDelta,
-      altRose ? "알트엔터 상승: +5%" : "알트엔터 상승 아님: -3%");
+      altRoseForMedia ? `알트엔터 상승: +${rules.media.riseRate*100}%` : `알트엔터 상승 아님: ${rules.media.fallRate*100}%`);
   }
+
+  // 맛소금융: 현재 게임에 실제 상장된 종목 전체에서 맛소금융 자신을
+  // 제외한 종목의 방향을 집계한다. 10종목 게임은 9개, 기존 7종목 게임은 6개다.
+  const marketStocks = activeStockNames.filter(name => name !== "맛소금융");
+  const rising = marketStocks.filter(name => prices[name] > oldPrice(name)).length;
+  const falling = marketStocks.filter(name => prices[name] < oldPrice(name)).length;
+  let tasteDelta = 0;
+  let tasteReason = `상승 ${rising}개·하락 ${falling}개: 변동 없음`;
+  if (rising >= rules.taste.threshold && rising > falling) {
+    tasteDelta = Math.round(oldPrice("맛소금융") * rules.taste.riseRate);
+    tasteReason = `상승 ${rising}개: +${rules.taste.riseRate*100}%`;
+  } else if (falling >= rules.taste.threshold && falling > rising) {
+    tasteDelta = -Math.round(oldPrice("맛소금융") * rules.taste.fallRate);
+    tasteReason = `하락 ${falling}개: -${rules.taste.fallRate*100}%`;
+  }
+  apply("맛소금융", tasteDelta, tasteReason);
 
   return {
     stocks: stocks.map(s => ({
@@ -137,7 +146,7 @@ export function calculateRound({
       rawChange: rawChanges[s.name],
       reason: reasons[s.name],
     })),
-    diagnostics: { rising, falling, tasteDelta, defenseRose, secretOnLaterStock: hasSecretOnLaterStock, hasNewStocks },
+    diagnostics: { rising, falling, marketCount: marketStocks.length, tasteDelta, defenseRose, secretOnLaterStock: hasSecretOnLaterStock, hasNewStocks },
   };
 }
 
@@ -167,25 +176,32 @@ export function runEngineTests() {
   };
   const price = (result, name) => result.stocks.find(s => s.name === name).price;
 
-  check("맛소금융 상승 기준 4개", () => {
+  check("맛소금융은 10종목 중 나머지 9종목을 집계", () => {
     const r = calculateRound(fixture({ roundNo: 3, previousHoldings: { "방어제철": 1 }, holdings: { "방어제철": 0 }, buyVolumes: { "코요테크": 1, "후자전자": 0 } }));
-    equal(r.diagnostics.rising, 4, "상승 종목 수"); equal(r.diagnostics.tasteDelta, 2000, "맛소금융 변동액");
-    return "정확히 4개 상승 → 맛소금융 +20%";
+    equal(r.diagnostics.marketCount, 9, "집계 대상 종목 수");
+    equal(r.diagnostics.rising, 7, "상승 종목 수");
+    equal(r.diagnostics.tasteDelta, 2000, "맛소금융 변동액");
+    return "신규 3종목을 포함한 나머지 9종목 방향 집계";
   });
-  check("맛소금융 하락 기준 4개 이상", () => {
+  check("맛소금융 10종목 시장 하락 집계", () => {
     const r = calculateRound(fixture({ roundNo: 1, holdings: { "방어제철": 1 }, previousHoldings: { "방어제철": 0 } }));
-    equal(r.diagnostics.falling, 6, "하락 종목 수"); equal(r.diagnostics.tasteDelta, -1000, "맛소금융 변동액");
-    return "6개 하락 → 맛소금융 -10%";
+    equal(r.diagnostics.marketCount, 9, "집계 대상 종목 수");
+    equal(r.diagnostics.falling, 9, "하락 종목 수"); equal(r.diagnostics.tasteDelta, -1000, "맛소금융 변동액");
+    return "10종목 중 8개 하락 → 맛소금융 -10%";
   });
-  check("맛소금융 하락 기준 정확히 4개", () => {
-    const r = calculateRound(fixture({ roundNo: 2, holdings: { "방어제철": 1, "후자전자": 10 }, buyVolumes: { "코요테크": 1 } }));
+  check("맛소금융은 기존 7종목 게임에서 6종목만 집계", () => {
+    const oldStocks = fixture().stocks.slice(0, LEGACY_STOCK_NAMES.length);
+    const r = calculateRound({ stocks: oldStocks, roundNo: 2, holdings: { "방어제철": 1, "후자전자": 10 }, buyVolumes: { "코요테크": 1 } });
+    equal(r.diagnostics.marketCount, 6, "집계 대상 종목 수");
     equal(r.diagnostics.falling, 4, "하락 종목 수"); equal(r.diagnostics.tasteDelta, -1000, "맛소금융 변동액");
-    return "정확히 4개 하락 → 맛소금융 -10%";
+    return "기존 7종목 게임은 기존 6종목 집계 유지";
   });
-  check("맛소금융 중립 기준", () => {
-    const r = calculateRound(fixture({ roundNo: 3, secretStockIds: [7], buyVolumes: { "코요테크": 1 } }));
+  check("맛소금융 중립 기준 및 기존 게임 호환", () => {
+    const oldStocks = fixture().stocks.slice(0, LEGACY_STOCK_NAMES.length);
+    const r = calculateRound({ stocks: oldStocks, roundNo: 3, secretStockIds: [7], buyVolumes: { "코요테크": 1 } });
+    equal(r.diagnostics.marketCount, 6, "기존 게임 집계 대상");
     equal(r.diagnostics.rising, 3, "상승 종목 수"); equal(r.diagnostics.falling, 2, "하락 종목 수"); equal(r.diagnostics.tasteDelta, 0, "맛소금융 변동액");
-    return "상승 3개·하락 3개 → 변동 없음";
+    return "기존 7종목 게임은 상승 3개·하락 2개로 변동 없음";
   });
   check("방어제철 보유량 증가·감소", () => {
     const down = calculateRound(fixture({ holdings: { "방어제철": 8 }, previousHoldings: { "방어제철": 5 } }));
